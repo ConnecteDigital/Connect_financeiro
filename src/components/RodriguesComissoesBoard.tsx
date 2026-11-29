@@ -1,6 +1,6 @@
 'use client'
 
-import { GestorFuelCard } from '@/components/FuelLogs'
+import CommissionBreakdown from '@/components/CommissionBreakdown'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { UserRound, CheckCircle2, Clock, Wallet, Loader2, Share2, X, CreditCard, ChevronDown, Undo2, ExternalLink } from 'lucide-react'
@@ -9,7 +9,7 @@ import { getAuxiliaries } from '@/lib/db/auxiliaries'
 import { useTenant } from '@/lib/tenant-context'
 import { osCardGross, osCardPending } from '@/lib/payments'
 import { localYmd } from '@/lib/tecnico-queue'
-import { periodOf, ptDate, type PeriodMode } from '@/lib/period'
+import { periodOf, ptDate, settlementOf, type PeriodMode } from '@/lib/period'
 import PeriodNav from '@/components/PeriodNav'
 import { toastSuccess } from '@/components/Toast'
 
@@ -33,6 +33,7 @@ interface Entry {
   auxiliary_id: string
   source_service_order_id: string | null
   category?: string
+  notes?: string | null
 }
 
 // Linha de serviço (comissão da OS); o reembolso do Uber tem a OS mas não é serviço
@@ -85,7 +86,7 @@ export default function RodriguesComissoesBoard() {
     const supabase = createClient()
     const [{ data: exp }, { data: sos }] = await Promise.all([
       supabase.from('expenses')
-        .select('id, amount, status, due_date, paid_date, description, auxiliary_id, source_service_order_id, category')
+        .select('id, amount, status, due_date, paid_date, description, auxiliary_id, source_service_order_id, category, notes')
         .in('category', ['Pessoal', 'Uber']).not('auxiliary_id', 'is', null)
         .gte('due_date', period.start).lte('due_date', period.end)
         .order('due_date', { ascending: false }),
@@ -279,6 +280,15 @@ export default function RodriguesComissoesBoard() {
             </div>
           )}
 
+          {/* Eletromark (acerto por dia): bruto, peças, líquido, comissão, site, gasolina e Uber */}
+          {settlementOf(tenant) === 'dia' && selected.entries.length > 0 && (
+            <div className="p-3 border-b border-zinc-100 bg-zinc-50/60">
+              <CommissionBreakdown entries={selected.entries} orders={orders}
+                pct={tecnicos.find(t => t.id === selected.id)?.percentage ?? null}
+                title={`Acerto de ${selected.name}`} />
+            </div>
+          )}
+
           {selected.entries.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-zinc-400">Nenhuma comissão neste período</p>
           ) : (
@@ -415,7 +425,6 @@ export default function RodriguesComissoesBoard() {
       )}
 
       {/* Abastecimentos (empresas com essa função ligada) */}
-      {tenant?.call_form_config?.fuel_logs === true && <GestorFuelCard start={period.start} end={period.end} onChanged={load} />}
     </div>
   )
 }

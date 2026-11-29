@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { osCardGross, osCardPending } from '@/lib/payments'
 import { useTenant } from '@/lib/tenant-context'
 import { periodOf, settlementOf } from '@/lib/period'
+import CommissionBreakdown from '@/components/CommissionBreakdown'
 
 const OS_FIELDS = 'id, os_number, date, total_value, parts_cost, uber_cost, after_hours, payments, payment_method, card_net_value, call:calls(contact_name, return_of_call_id, client:clients(name))'
 
@@ -56,6 +57,16 @@ export default function ComissaoPage() {
   const mode = picked === 'mes' ? 'mes' : settle
   const [offset, setOffset] = useState(0)
   const { start, end, label: periodLabel } = periodOf(mode, offset)
+  // % do técnico logado (pro "25% do líquido")
+  const [myPct, setMyPct] = useState<number | null>(null)
+  useEffect(() => {
+    const sb = createClient()
+    sb.auth.getUser().then(async ({ data: { user } }) => {
+      if (!user) return
+      const { data } = await sb.from('auxiliaries').select('percentage').eq('profile_id', user.id).maybeSingle()
+      setMyPct(data?.percentage != null ? Number(data.percentage) : null)
+    })
+  }, [])
   // Serviços do mês no cartão que o dono ainda não confirmou: a comissão
   // só é lançada depois disso
   useEffect(() => {
@@ -134,6 +145,12 @@ export default function ComissaoPage() {
             ))}
           </div>
         </div>
+      )}
+
+      {/* Eletromark (acerto por dia): o resumo do acerto */}
+      {settle === 'dia' && !loading && (
+        <CommissionBreakdown entries={monthEntries} orders={orders} pct={myPct}
+          title={mode === 'dia' ? 'Resumo do dia' : 'Resumo do período'} />
       )}
 
       <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-hidden">

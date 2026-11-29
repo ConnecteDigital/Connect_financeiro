@@ -87,8 +87,8 @@ function FuelForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => vo
       </div>
 
       <p className="text-xs text-zinc-500">
-        O valor volta pra você como reembolso, junto com a comissão {daily ? 'do dia' : 'da semana'}. A gasolina sai da base da comissão,
-        então você perde só a sua porcentagem dela.
+        Não tem reembolso: a empresa paga a maior parte e a sua porcentagem da gasolina sai da sua comissão {daily ? 'do dia' : 'da semana'}
+        (ex.: com 25%, de R$ 100 você paga R$ 25).
       </p>
       {error && <p className="text-sm text-red-500">{error}</p>}
       <div className="flex gap-2">
@@ -120,7 +120,7 @@ function FuelList({ logs, showName, onDelete }: { logs: FuelLog[]; showName?: bo
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-zinc-800 truncate">{showName ? `${l.auxiliary?.name ?? 'Técnico'} · ` : ''}{ptDate(l.date)}</p>
             <p className="text-xs text-zinc-500 truncate">
-              {l.commission_pct > 0 ? `Comissão − ${fmt(l.amount * l.commission_pct / 100)} (${l.commission_pct}%)` : 'Sem desconto na comissão'}{l.notes ? ` · ${l.notes}` : ''}
+              {l.commission_pct > 0 ? `Sua parte − ${fmt(l.amount * l.commission_pct / 100)} (${l.commission_pct}%)` : 'Sem desconto na comissão'}{l.notes ? ` · ${l.notes}` : ''}
             </p>
           </div>
           <span className="text-sm font-bold text-zinc-800 flex-shrink-0">{fmt(l.amount)}</span>
@@ -132,7 +132,7 @@ function FuelList({ logs, showName, onDelete }: { logs: FuelLog[]; showName?: bo
 }
 
 async function confirmDelete(l: FuelLog, after: () => void) {
-  if (!confirm(`Apagar o abastecimento de ${fmt(l.amount)} (${ptDate(l.date)})? O reembolso e o desconto saem da comissão.`)) return
+  if (!confirm(`Apagar o abastecimento de ${fmt(l.amount)} (${ptDate(l.date)})? O desconto sai da sua comissão e o gasto da empresa é apagado.`)) return
   try { await deleteFuel(l.id); toastSuccess('Abastecimento apagado'); after() }
   catch (e: any) { toastError(fuelErrorMessage(e, 'Não foi possível apagar.')) }
 }
