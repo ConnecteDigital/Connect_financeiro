@@ -159,8 +159,12 @@ export default function RodriguesComissoesBoard() {
       const { error } = await createClient().from('expenses')
         .update({ status: 'pago', paid_date: payDate }).in('id', toPay.map(e => e.id))
       if (error) throw error
-      setReceipt({ name: selected.name, date: payDate, items: toPay, total: toPayTotal, periodLabel: period.label })
-      toastSuccess('Baixa registrada!')
+      // Eletromark (acerto por dia): sem comprovante — o técnico vê o acerto na tela de comissão dele
+      if (settlementOf(tenant) === 'dia') toastSuccess('Baixa registrada! O técnico vê o acerto na comissão dele.')
+      else {
+        setReceipt({ name: selected.name, date: payDate, items: toPay, total: toPayTotal, periodLabel: period.label })
+        toastSuccess('Baixa registrada!')
+      }
       setConfirming(false)
       await load()
     } catch (e) {

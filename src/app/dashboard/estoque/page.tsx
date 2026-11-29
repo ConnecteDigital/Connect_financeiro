@@ -7,6 +7,7 @@ import { useTenant } from '@/lib/tenant-context'
 import { getStockItems, createStockItem, updateStockItem, deleteStockItem } from '@/lib/db/stock'
 import { getAuxiliaries } from '@/lib/db/auxiliaries'
 import LojaEstoque from '@/components/LojaEstoque'
+import PartsUsedReport from '@/components/PartsUsedReport'
 import { isLojaMode } from '@/lib/loja'
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -180,6 +181,8 @@ export default function EstoquePage() {
   const [items, setItems] = useState<StockItem[]>([])
   const [technicians, setTechnicians] = useState<any[]>([])
   const [query, setQuery] = useState('')
+  // Gestor: o estoque ou as peças usadas no dia
+  const [view, setView] = useState<'estoque' | 'usadas'>('estoque')
 
   const searchBox = (
     <div className="sticky top-0 z-10 -mx-1 px-1 py-1" style={{ background: 'var(--background, #f5f5f7)' }}>
@@ -257,6 +260,16 @@ export default function EstoquePage() {
         <p className="text-zinc-500 text-sm mt-0.5">Peças da loja e de cada técnico</p>
       </div>
 
+      <div className="flex bg-zinc-100 rounded-xl p-1">
+        {([['estoque', 'Estoque'], ['usadas', 'Usadas no dia']] as const).map(([v, l]) => (
+          <button key={v} type="button" onClick={() => setView(v)}
+            className={`flex-1 py-2 rounded-lg text-sm font-semibold transition ${view === v ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+
+      {view === 'usadas' ? <PartsUsedReport /> : <>
       {/* Valor de tudo: loja + carro de cada técnico */}
       <div className="rounded-2xl p-4 text-white shadow-sm" style={{ background: 'var(--primary)' }}>
         <p className="text-xs font-medium uppercase tracking-wide text-white/80">Valor total em estoque</p>
@@ -277,6 +290,7 @@ export default function EstoquePage() {
           Cadastre um técnico (com login próprio) pra acompanhar o estoque individual dele aqui também.
         </p>
       )}
+      </>}
     </div>
   )
 }
