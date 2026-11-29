@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/client'
+import { osCardGross, osCardPending } from '@/lib/payments'
 import { format } from 'date-fns'
 
 export async function getDashboardStatsRange(startDate: string, endDate: string) {
@@ -14,7 +15,7 @@ export async function getDashboardStatsRange(startDate: string, endDate: string)
       .lte('date', weekEnd),
     supabase
       .from('service_orders')
-      .select('total_value, payment_status, amount_paid, remaining_amount, outsource_fuel_cost, outsource_meal_cost, outsource_truck_cost, outsource_other_cost, service_type, outsource_profit_pct, parts_cost')
+      .select('total_value, payment_status, amount_paid, remaining_amount, outsource_fuel_cost, outsource_meal_cost, outsource_truck_cost, outsource_other_cost, service_type, outsource_profit_pct, parts_cost, payments, payment_method, card_net_value')
       .gte('date', weekStart)
       .lte('date', weekEnd),
     supabase
@@ -83,6 +84,13 @@ export async function getDashboardStatsRange(startDate: string, endDate: string)
   const parts_cost_total = orders.reduce((s, o: any) => s + Number(o.parts_cost || 0), 0)
   const net_after_parts = gross_revenue - parts_cost_total
 
+  // Serviços no cartão que o dono ainda não confirmou: a comissão do técnico
+  // e a taxa da maquininha só entram nas saídas depois da confirmação, então
+  // até lá o "Líquido" fica maior do que vai ser.
+  const cardPending = orders.filter((o: any) => osCardPending(o))
+  const card_pending_count = cardPending.length
+  const card_pending_total = cardPending.reduce((s, o: any) => s + osCardGross(o), 0)
+
   return {
     total_calls,
     approved_calls,
@@ -100,6 +108,8 @@ export async function getDashboardStatsRange(startDate: string, endDate: string)
     parts_cost_total,
     net_after_parts,
     visit_fee_revenue,
+    card_pending_count,
+    card_pending_total,
   }
 }
 

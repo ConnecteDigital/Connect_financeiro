@@ -22,6 +22,7 @@ interface Stats {
   gross_revenue: number; net_revenue: number; pending_receivables: number
   total_expenses: number; outsource_costs: number; partner_costs: number; paid_revenue: number
   parts_cost_total?: number; net_after_parts?: number; visit_fee_revenue?: number
+  card_pending_count?: number; card_pending_total?: number
 }
 
 const today = new Date()
@@ -285,6 +286,12 @@ function OwnerDashboard() {
             </div>
           ))}
         </div>
+        {isRodrigues && (stats?.card_pending_count ?? 0) > 0 && (
+          <p className="text-xs px-4 py-2.5 bg-amber-50 text-amber-800 border-t border-amber-100">
+            {stats!.card_pending_count} serviço{stats!.card_pending_count! > 1 ? 's' : ''} no cartão (R$ {fmt(stats!.card_pending_total ?? 0)}) ainda sem confirmação:
+            a comissão do técnico e a taxa da maquininha só entram depois que você confirmar, então o líquido ainda vai baixar.
+          </p>
+        )}
       </div>
 
       {/* ── Chamados por status ───────────────────────────────── */}
