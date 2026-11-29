@@ -32,7 +32,11 @@ interface Entry {
   description: string
   auxiliary_id: string
   source_service_order_id: string | null
+  category?: string
 }
+
+// Linha de serviço (comissão da OS); o reembolso do Uber tem a OS mas não é serviço
+const isServiceLine = (e: Entry) => !!e.source_service_order_id && e.category !== 'Uber'
 
 interface TecLane {
   id: string
@@ -81,8 +85,8 @@ export default function RodriguesComissoesBoard() {
     const supabase = createClient()
     const [{ data: exp }, { data: sos }] = await Promise.all([
       supabase.from('expenses')
-        .select('id, amount, status, due_date, paid_date, description, auxiliary_id, source_service_order_id')
-        .eq('category', 'Pessoal').not('auxiliary_id', 'is', null)
+        .select('id, amount, status, due_date, paid_date, description, auxiliary_id, source_service_order_id, category')
+        .in('category', ['Pessoal', 'Uber']).not('auxiliary_id', 'is', null)
         .gte('due_date', period.start).lte('due_date', period.end)
         .order('due_date', { ascending: false }),
       supabase.from('service_orders').select(OS_FIELDS)
@@ -135,7 +139,7 @@ export default function RodriguesComissoesBoard() {
     total: lanes.reduce((s, l) => s + l.total, 0),
     pending: lanes.reduce((s, l) => s + l.pending, 0),
     paid: lanes.reduce((s, l) => s + l.paid, 0),
-    services: entries.filter(e => e.source_service_order_id).length,
+    services: entries.filter(isServiceLine).length,
   }
 
   // Ao escolher o técnico (ou trocar o período), já deixa marcado tudo que está pendente
@@ -234,7 +238,7 @@ export default function RodriguesComissoesBoard() {
                   <p className="text-sm font-semibold text-zinc-800 truncate">{l.name}</p>
                 </div>
                 <p className="text-xs text-zinc-500 mt-0.5">
-                  {(() => { const n = l.entries.filter(e => e.source_service_order_id).length; return l.entries.length === 0 ? 'Sem comissão' : n === 0 ? 'Só descontos/reembolsos' : `${n} serviço${n > 1 ? 's' : ''}` })()}
+                  {(() => { const n = l.entries.filter(isServiceLine).length; return l.entries.length === 0 ? 'Sem comissão' : n === 0 ? 'Só descontos/reembolsos' : `${n} serviço${n > 1 ? 's' : ''}` })()}
                 </p>
                 {l.pending > 0 && <p className="text-sm font-bold text-amber-600 mt-1">{fmt(l.pending)} <span className="text-[10px] font-medium">a pagar</span></p>}
                 {l.pending === 0 && l.paid > 0 && <p className="text-sm font-bold text-emerald-600 mt-1">{fmt(l.paid)} <span className="text-[10px] font-medium">pago</span></p>}
@@ -280,7 +284,7 @@ export default function RodriguesComissoesBoard() {
           ) : (
             <div className="divide-y divide-zinc-50">
               {selected.entries.map(e => {
-                const so = e.source_service_order_id ? orders[e.source_service_order_id] : null
+                const so = isServiceLine(e) ? orders[e.source_service_order_id!] : null
                 const pend = e.status === 'pendente'
                 const open = openDetail === e.id
                 return (
@@ -388,7 +392,7 @@ export default function RodriguesComissoesBoard() {
                 </div>
                 <div style={{ border: '1px solid #e4e4e7', borderRadius: 10, overflow: 'hidden' }}>
                   {receipt.items.map((e, i) => {
-                    const so = e.source_service_order_id ? orders[e.source_service_order_id] : null
+                    const so = isServiceLine(e) ? orders[e.source_service_order_id!] : null
                     return (
                       <div key={e.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '9px 12px', borderTop: i ? '1px solid #f4f4f5' : 'none' }}>
                         <div>

@@ -12,6 +12,7 @@ import { isLojaMode } from '@/lib/loja'
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 const fmt = (v: number) => `R$ ${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+const stockTotal = (list: { quantity: number; unit_value: number }[]) => list.reduce((s, i) => s + Math.max(0, Number(i.quantity || 0)) * Number(i.unit_value || 0), 0)
 
 interface StockItem {
   id: string
@@ -80,9 +81,13 @@ function StockSection({ title, items: allItems, auxiliaryId, onChanged, query = 
   return (
     <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-hidden">
       <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-100">
-        <p className="text-sm font-semibold text-zinc-700">
-          {title} <span className="text-xs font-normal text-zinc-400">({q ? `${items.length} de ${allItems.length}` : allItems.length})</span>
-        </p>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-zinc-700">
+            {title} <span className="text-xs font-normal text-zinc-400">({q ? `${items.length} de ${allItems.length}` : allItems.length})</span>
+          </p>
+          {/* Quanto vale o que tem nesse estoque (quantidade × valor) */}
+          <p className="text-xs text-zinc-500 mt-0.5">Total em estoque: <b className="text-zinc-800">{fmt(stockTotal(allItems))}</b></p>
+        </div>
         <button onClick={() => setAdding(a => !a)}
           className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition"
           style={{ background: 'rgba(var(--primary-rgb),0.1)', color: 'var(--primary)' }}>
@@ -250,6 +255,13 @@ export default function EstoquePage() {
       <div>
         <h1 className="text-2xl font-bold text-zinc-900">Controle de Estoque</h1>
         <p className="text-zinc-500 text-sm mt-0.5">Peças da loja e de cada técnico</p>
+      </div>
+
+      {/* Valor de tudo: loja + carro de cada técnico */}
+      <div className="rounded-2xl p-4 text-white shadow-sm" style={{ background: 'var(--primary)' }}>
+        <p className="text-xs font-medium uppercase tracking-wide text-white/80">Valor total em estoque</p>
+        <p className="text-2xl font-bold mt-0.5">{fmt(stockTotal(items))}</p>
+        <p className="text-xs text-white/80 mt-0.5">Loja {fmt(stockTotal(storeItems))}{byTechnician.map(({ technician, items: ti }) => ` · ${technician.name} ${fmt(stockTotal(ti))}`).join('')}</p>
       </div>
 
       {searchBox}

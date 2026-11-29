@@ -147,7 +147,7 @@ export default function ComissaoPage() {
         ) : (
           <div className="divide-y divide-zinc-50">
             {monthEntries.map(e => {
-              const so = e.source_service_order_id ? orders[e.source_service_order_id] : null
+              const so = e.source_service_order_id && e.category !== 'Uber' ? orders[e.source_service_order_id] : null
               const open = openId === e.id
               return (
                 <div key={e.id}>

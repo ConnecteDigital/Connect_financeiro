@@ -31,6 +31,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   const { id } = use(params)
   const router = useRouter()
   const { tenant, isTecnico, loading: tenantLoading } = useTenant()
+  // Eletromark: o técnico paga o Uber e recebe de volta no acerto
+  const uberReimburse = tenant?.call_form_config?.uber_reimburse === true
   const [call, setCall] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -282,10 +284,12 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
               className={inputCls} placeholder="0,00" />
           </div>
           <div className="mt-3">
-            <label className="block text-xs font-medium text-slate-600 mb-1">Custo de Uber pra trazer peça (R$)</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{uberReimburse ? 'Uber que você pagou nesse serviço (R$)' : 'Custo de Uber pra trazer peça (R$)'}</label>
             <MoneyInput min="0" step="0.01" value={uberCost || ''} onChange={e => setUberCost(Number(e.target.value))}
               className={inputCls} placeholder="0,00 — deixe em branco se não teve" />
-            <p className="text-xs text-slate-400 mt-1">É descontado do valor antes de calcular a comissão, igual à peça.</p>
+            <p className="text-xs text-slate-400 mt-1">{uberReimburse
+              ? 'Volta pra você no acerto do dia, junto com a comissão. É descontado do valor antes de calcular a comissão, igual à peça.'
+              : 'É descontado do valor antes de calcular a comissão, igual à peça.'}</p>
           </div>
         </div>
 

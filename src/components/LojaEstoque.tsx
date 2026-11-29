@@ -47,6 +47,7 @@ export default function LojaEstoque() {
         <div>
           <h1 className="text-2xl font-bold text-zinc-900">Estoque</h1>
           <p className="text-sm text-zinc-500">Equipamentos e peças da loja</p>
+          {items && items.length > 0 && <p className="text-sm text-zinc-700 mt-0.5">Total em estoque: <b>{fmt(stockValue(items))}</b></p>}
         </div>
       </div>
 
