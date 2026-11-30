@@ -84,7 +84,8 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
   useEffect(() => {
     if (!isRodrigues || !call) return
     if (call.return_of_call_id) {
-      getCallSummary(call.return_of_call_id).then(setOriginalCall).catch(console.error)
+      // Retorno de cliente atendido antes do sistema aponta pra ele mesmo
+      if (call.return_of_call_id !== call.id) getCallSummary(call.return_of_call_id).then(setOriginalCall).catch(console.error)
     } else {
       getReturnCalls(call.id).then(setReturnCalls).catch(console.error)
     }
@@ -355,12 +356,12 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
             <div className="bg-violet-50 rounded-xl border border-violet-100 p-4 text-sm space-y-1">
               <p className="text-violet-800 font-semibold flex items-center gap-2">
                 <RotateCcw className="w-4 h-4" />
-                Retorno do chamado{' '}
+                {call.return_of_call_id === call.id ? 'Retorno de cliente atendido antes do sistema' : <>Retorno do chamado{' '}
                 {originalCall ? (
                   <Link href={`/dashboard/chamados/${originalCall.id}`} className="underline">
                     {originalCall.call_number ?? originalCall.client?.name ?? originalCall.contact_name ?? 'original'}
                   </Link>
-                ) : '…'}
+                ) : '…'}</>}
               </p>
               {(call.return_parts_paid != null || call.service_orders?.[0]) && (
                 <p className="text-violet-700">Cliente pagou a peça: <span className="font-semibold">

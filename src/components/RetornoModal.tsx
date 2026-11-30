@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Search, X, Loader2, ArrowLeft } from 'lucide-react'
+import { Search, X, Loader2, ArrowLeft, UserPlus } from 'lucide-react'
+import { useTenant } from '@/lib/tenant-context'
+import { APPLIANCE_BRANDS, applianceTypesFor } from '@/lib/service-config'
 import { searchApprovedCalls, createCall } from '@/lib/db/calls'
 import { createServiceOrder, syncOsAutoExpenses } from '@/lib/db/service-orders'
 import { getAuxiliaries } from '@/lib/db/auxiliaries'
@@ -41,6 +43,27 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
   const [partsPaid, setPartsPaid] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  // Cliente atendido antes de usar o sistema: não tem chamado pra buscar,
+  // então os dados dele são digitados aqui
+  const { tenant } = useTenant()
+  const [manual, setManual] = useState(false)
+  const [m, setM] = useState({ name: '', phone: '', address: '', number: '', neighborhood: '', city: '', appliance: '', brand: '', previous: '' })
+  const setField = (k: keyof typeof m) => (e: { target: { value: string } }) => setM(prev => ({ ...prev, [k]: e.target.value }))
+
+  function continueManual() {
+    if (!m.name.trim()) { setError('Informe o nome do cliente.'); return }
+    setError('')
+    setOriginal({
+      manual: true, id: null, client_id: null,
+      contact_name: m.name.trim(), contact_phone: m.phone.trim() || null,
+      origin: 'Retorno', service_category: m.previous.trim() || null,
+      call_address: m.address.trim() || null, address_number: m.number.trim() || null,
+      call_neighborhood: m.neighborhood.trim() || null, call_city: m.city.trim() || null,
+      appliance_type: m.appliance || null, device_brand: m.brand || null,
+    })
+    setTecnicoId('')
+    setLines([])
+  }
 
   useEffect(() => {
     Promise.all([getAuxiliaries(), getStockItems()])
@@ -80,12 +103,16 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
       const scheduled = mode === 'agendar'
       if (scheduled && !tecnicoId) { setError('Escolha o técnico.'); setSaving(false); return }
       const paid = !scheduled && lines.length > 0 ? partsPaid : null
+      // Sem chamado original no sistema: o retorno aponta pra ele mesmo, e o
+      // resto (fila, comissão, sem Google Ads) segue igual a qualquer retorno
+      const selfId = original.manual ? crypto.randomUUID() : null
       const call = await createCall({
+        ...(selfId ? { id: selfId } : {}),
         date,
         scheduled_date: date,
         ...(scheduled ? { scheduled_time: time || null } : {}),
         status: scheduled ? 'agendado' : 'retorno',
-        return_of_call_id: original.id,
+        return_of_call_id: selfId ?? original.id,
         return_parts_paid: paid,
         client_id: original.client_id ?? null,
         contact_name: original.contact_name ?? original.client?.name ?? null,
@@ -152,7 +179,7 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 sticky top-0 bg-white">
           <div className="flex items-center gap-2">
             {original && (
-              <button type="button" onClick={() => setOriginal(null)} className="p-1 text-slate-400 hover:text-slate-600">
+              <button type="button" onClick={() => { setOriginal(null); setError('') }} className="p-1 text-slate-400 hover:text-slate-600">
                 <ArrowLeft className="w-5 h-5" />
               </button>
             )}
@@ -163,9 +190,69 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        {!original ? (
+        {!original && manual ? (
+          <div className="p-5 space-y-3">
+            <button type="button" onClick={() => { setManual(false); setError('') }} className="text-sm text-slate-500 flex items-center gap-1"><ArrowLeft className="w-4 h-4" /> Buscar chamado no sistema</button>
+            <p className="text-sm text-slate-600">Cliente atendido <b>antes de usar o sistema</b>: preencha os dados dele.</p>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Nome do cliente *</label>
+              <input value={m.name} onChange={setField('name')} className={inputCls} placeholder="Ex: Maria Souza" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Telefone</label>
+              <input type="tel" value={m.phone} onChange={setField('phone')} className={inputCls} placeholder="(31) 9...." />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Endereço</label>
+                <input value={m.address} onChange={setField('address')} className={inputCls} placeholder="Rua..." />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Número</label>
+                <input value={m.number} onChange={setField('number')} className={inputCls} />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Bairro</label>
+                <input value={m.neighborhood} onChange={setField('neighborhood')} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Cidade</label>
+                <input value={m.city} onChange={setField('city')} className={inputCls} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Aparelho</label>
+              <div className="flex flex-wrap gap-2">
+                {applianceTypesFor(tenant).map(t => (
+                  <button key={t} type="button" onClick={() => setM(prev => ({ ...prev, appliance: prev.appliance === t ? '' : t }))}
+                    className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${m.appliance === t ? 'bg-orange-500 border-orange-500 text-white' : 'bg-white border-slate-200 text-slate-600'}`}>{t}</button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Marca</label>
+              <select value={m.brand} onChange={setField('brand')} className={inputCls}>
+                <option value="">Selecione...</option>
+                {APPLIANCE_BRANDS.map(b => <option key={b} value={b}>{b}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">O que foi feito no serviço anterior</label>
+              <input value={m.previous} onChange={setField('previous')} className={inputCls} placeholder="Ex: Troca de borracha" />
+            </div>
+            {error && <p className="text-sm text-red-500">{error}</p>}
+            <button type="button" onClick={continueManual}
+              className="w-full py-3 rounded-xl text-sm font-semibold bg-orange-500 text-white hover:bg-orange-600 transition">Continuar</button>
+          </div>
+        ) : !original ? (
           <div className="p-5 space-y-3">
             <p className="text-sm text-slate-500">Busque o chamado aprovado que o cliente está chamando de volta.</p>
+            <button type="button" onClick={() => { setManual(true); setError('') }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold border border-dashed border-orange-300 text-orange-600 bg-orange-50/50">
+              <UserPlus className="w-4 h-4" /> Cliente atendido antes do sistema
+            </button>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input type="text" autoFocus value={search} onChange={e => setSearch(e.target.value)}
@@ -196,7 +283,7 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
             <div className="rounded-xl bg-orange-50 border border-orange-100 px-3 py-2.5">
               <p className="text-sm font-semibold text-slate-800">{original.client?.name ?? original.contact_name}</p>
               <p className="text-xs text-slate-500 mt-0.5">
-                {[original.service_category, `atendido em ${new Date(original.date + 'T12:00:00').toLocaleDateString('pt-BR')}`].filter(Boolean).join(' · ')}
+                {[original.service_category, original.manual ? 'atendido antes do sistema' : `atendido em ${new Date(original.date + 'T12:00:00').toLocaleDateString('pt-BR')}`].filter(Boolean).join(' · ')}
               </p>
             </div>
 

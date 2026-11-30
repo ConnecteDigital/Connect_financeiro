@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { useTenant } from '@/lib/tenant-context'
 
 // Fila de serviços do técnico (Rodrigues): ele só vê endereço e pode
 // iniciar o PRIMEIRO chamado agendado da fila; os demais ficam com
@@ -74,14 +75,26 @@ export const FINISHED_TABS: { key: string; label: string; statuses: string[] }[]
   { key: 'retornos', label: 'Retornos', statuses: ['retorno'] },
 ]
 
-export function computeLocks(calls: QueueCall[], openCallIds: Set<string>, today: string): Map<string, LockInfo> {
+const minutesNow = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() }
+const toMinutes = (t: string) => { const [h, m] = t.slice(0, 5).split(':').map(Number); return h * 60 + (m || 0) }
+const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
+
+// unlockBefore (min): o próximo chamado de HOJE com horário só libera quando
+// faltar esse tempo pro horário dele (Eletromark: 60), mesmo com o anterior
+// concluído — assim sobra espaço pra encaixar serviço no meio do dia.
+export function computeLocks(calls: QueueCall[], openCallIds: Set<string>, today: string, unlockBefore = 0, nowMin = minutesNow()): Map<string, LockInfo> {
   const locks = new Map<string, LockInfo>()
   const sorted = [...calls].sort(compareQueue)
   const head = sorted.find(c => callDay(c) <= today)
   for (const c of sorted) {
     const day = callDay(c)
-    if (openCallIds.has(c.id) || c.id === head?.id) {
+    if (openCallIds.has(c.id)) {
       locks.set(c.id, { locked: false, message: '' })
+    } else if (c.id === head?.id) {
+      const opensAt = unlockBefore > 0 && day === today && c.scheduled_time ? toMinutes(c.scheduled_time) - unlockBefore : null
+      locks.set(c.id, opensAt !== null && nowMin < opensAt
+        ? { locked: true, message: `Liberado às ${hhmm(Math.max(opensAt, 0))}` }
+        : { locked: false, message: '' })
     } else if (day > today) {
       const [, m, d] = day.split('-')
       locks.set(c.id, { locked: true, message: `Liberado no dia ${d}/${m}` })
@@ -100,7 +113,10 @@ export function useTecnicoQueue(enabled: boolean) {
   const [openIds, setOpenIds] = useState<Set<string>>(new Set())
   const [visits, setVisits] = useState<VisitInfo[]>([])
   const [today, setToday] = useState(localYmd)
+  const [nowMin, setNowMin] = useState(minutesNow)
   const [loaded, setLoaded] = useState(false)
+  const { tenant } = useTenant()
+  const unlockBefore = Number(tenant?.call_form_config?.queue_unlock_minutes_before ?? 0) || 0
 
   const load = useCallback(async () => {
     if (!enabled) return
@@ -123,11 +139,14 @@ export function useTecnicoQueue(enabled: boolean) {
     const refresh = () => { if (document.visibilityState === 'visible') load().catch(console.error) }
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
-    const tick = setInterval(() => setToday(prev => {
-      const now = localYmd()
-      if (now !== prev) load().catch(console.error)
-      return now
-    }), 60_000)
+    const tick = setInterval(() => {
+      setNowMin(minutesNow())
+      setToday(prev => {
+        const now = localYmd()
+        if (now !== prev) load().catch(console.error)
+        return now
+      })
+    }, 60_000)
     return () => {
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
@@ -135,7 +154,7 @@ export function useTecnicoQueue(enabled: boolean) {
     }
   }, [enabled, load])
 
-  const locks = computeLocks(calls, openIds, today)
+  const locks = computeLocks(calls, openIds, today, unlockBefore, nowMin)
   const lockOf = (call: { id: string; status?: string }): LockInfo => {
     if (!enabled || (call.status && call.status !== 'agendado')) return { locked: false, message: '' }
     return locks.get(call.id) ?? { locked: false, message: '' }
