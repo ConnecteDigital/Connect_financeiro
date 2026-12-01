@@ -15,6 +15,7 @@ const END_REASONS: { value: VisitOutcome; label: string; date: 'required' | 'opt
   { value: 'orcamento', label: 'Orçamento — cliente vai decidir', date: 'none', notes: false },
   { value: 'nao_aprovou', label: 'Cliente não aprovou', date: 'none', notes: false },
   { value: 'sem_conserto', label: 'Não tem conserto', date: 'none', notes: false },
+  { value: 'sem_defeito', label: 'Não tinha defeito', date: 'none', notes: false },
   { value: 'pagou_somente_visita', label: 'Pagou somente a taxa', date: 'none', notes: false },
   { value: 'cliente_ausente', label: 'Cliente não estava em casa', date: 'optional', notes: false },
   { value: 'remarcado', label: 'Cliente remarcou', date: 'optional', notes: false },
@@ -23,7 +24,8 @@ const END_REASONS: { value: VisitOutcome; label: string; date: 'required' | 'opt
 ]
 
 // No login do técnico o "Encerrar serviço" é só pra serviço que NÃO foi fechado
-const TECNICO_END_REASONS: VisitOutcome[] = ['nao_aprovou', 'sem_conserto', 'pagou_somente_visita']
+// ("Não tinha defeito" só onde a empresa ligou: call_form_config.reason_sem_defeito — Eletromark)
+const TECNICO_END_REASONS: VisitOutcome[] = ['nao_aprovou', 'sem_conserto', 'sem_defeito', 'pagou_somente_visita']
 
 function timeOf(iso: string) {
   return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -39,7 +41,8 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
   isReturn?: boolean   // retorno: tem o botão "Resolvido"
 }) {
   const router = useRouter()
-  const { isTecnico } = useTenant()
+  const { isTecnico, tenant } = useTenant()
+  const noDefect = tenant?.call_form_config?.reason_sem_defeito === true
   const [visits, setVisits] = useState<any[]>([])
   const [loaded, setLoaded] = useState(false)
   const [now, setNow] = useState(() => Date.now())
@@ -140,7 +143,8 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
     } finally { setBusy(false) }
   }
 
-  const endReasons = isTecnico ? END_REASONS.filter(r => TECNICO_END_REASONS.includes(r.value)) : END_REASONS
+  const endReasons = (isTecnico ? END_REASONS.filter(r => TECNICO_END_REASONS.includes(r.value)) : END_REASONS)
+    .filter(r => r.value !== 'sem_defeito' || noDefect)
   const reasonCfg = endReasons.find(r => r.value === reason) ?? null
   const missing = !reasonCfg ? 'Escolha o motivo'
     : reasonCfg.date === 'required' && !newDate ? 'Escolha a nova data'

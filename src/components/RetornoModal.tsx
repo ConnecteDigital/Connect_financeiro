@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Search, X, Loader2, ArrowLeft, UserPlus } from 'lucide-react'
 import { useTenant } from '@/lib/tenant-context'
 import { APPLIANCE_BRANDS, applianceTypesFor } from '@/lib/service-config'
+import { lookupCep } from '@/lib/cep'
 import { searchApprovedCalls, createCall } from '@/lib/db/calls'
 import { createServiceOrder, syncOsAutoExpenses } from '@/lib/db/service-orders'
 import { getAuxiliaries } from '@/lib/db/auxiliaries'
@@ -47,7 +48,20 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
   // então os dados dele são digitados aqui
   const { tenant } = useTenant()
   const [manual, setManual] = useState(false)
-  const [m, setM] = useState({ name: '', phone: '', address: '', number: '', neighborhood: '', city: '', appliance: '', brand: '', previous: '' })
+  const [m, setM] = useState({ name: '', phone: '', cep: '', address: '', number: '', neighborhood: '', city: '', appliance: '', brand: '', previous: '' })
+  const [cepLoading, setCepLoading] = useState(false)
+  // CEP com 8 dígitos: completa rua, bairro e cidade
+  async function onCep(value: string) {
+    const digits = value.replace(/\D/g, '').slice(0, 8)
+    const masked = digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits
+    setM(prev => ({ ...prev, cep: masked }))
+    if (digits.length !== 8) return
+    setCepLoading(true)
+    try {
+      const r = await lookupCep(digits)
+      if (r) setM(prev => ({ ...prev, address: r.address || prev.address, neighborhood: r.neighborhood || prev.neighborhood, city: r.city ? `${r.city}${r.state ? ` - ${r.state}` : ''}` : prev.city }))
+    } catch { /* sem internet: preenche na mão */ } finally { setCepLoading(false) }
+  }
   const setField = (k: keyof typeof m) => (e: { target: { value: string } }) => setM(prev => ({ ...prev, [k]: e.target.value }))
 
   function continueManual() {
@@ -201,6 +215,13 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">Telefone</label>
               <input type="tel" value={m.phone} onChange={setField('phone')} className={inputCls} placeholder="(31) 9...." />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">CEP</label>
+              <div className="relative">
+                <input inputMode="numeric" value={m.cep} onChange={e => onCep(e.target.value)} className={inputCls} placeholder="00000-000" />
+                {cepLoading && <Loader2 className="w-4 h-4 animate-spin absolute right-3 top-1/2 -translate-y-1/2 text-orange-400" />}
+              </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div className="col-span-2">

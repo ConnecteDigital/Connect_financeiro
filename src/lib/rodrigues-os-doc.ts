@@ -52,12 +52,14 @@ const REPORT_TITLE: Record<string, string> = {
 const REPORT_RESULT: Record<string, string> = {
   nao_aprovou: 'Serviço não aprovado pelo cliente',
   sem_conserto: 'Aparelho sem conserto',
+  sem_defeito: 'Aparelho sem defeito',
   pagou_somente_visita: 'Serviço não realizado — paga somente a taxa de visita',
   orcamento: 'Orçamento passado — aguardando a decisão do cliente',
 }
 const REPORT_TEXT: Record<string, string> = {
   nao_aprovou: 'O técnico compareceu ao endereço, avaliou o aparelho e informou o diagnóstico e o valor do serviço. O cliente não aprovou a execução, e o serviço não foi realizado.',
   sem_conserto: 'O técnico compareceu ao endereço e avaliou o aparelho. Foi constatado que o aparelho não tem conserto, e o serviço não foi realizado.',
+  sem_defeito: 'O técnico compareceu ao endereço e avaliou o aparelho. Não foi constatado defeito, e nenhum serviço foi necessário.',
   pagou_somente_visita: 'O técnico compareceu ao endereço e avaliou o aparelho. O serviço não foi realizado; foi cobrada somente a taxa de visita.',
   orcamento: 'O técnico compareceu ao endereço, avaliou o aparelho e passou o orçamento do serviço. O cliente ficou de decidir sobre a execução.',
 }

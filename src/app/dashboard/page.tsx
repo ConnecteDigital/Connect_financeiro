@@ -6,6 +6,7 @@ import { format, startOfMonth, endOfMonth } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { useRouter } from 'next/navigation'
 import { getDashboardStatsRange, getNotifications, getPendingReceivables } from '@/lib/db/dashboard'
+import { settlementOf } from '@/lib/period'
 import DateRangePicker, { DateRange } from '@/components/DateRangePicker'
 import Link from 'next/link'
 import { useTenant } from '@/lib/tenant-context'
@@ -76,7 +77,10 @@ export default function DashboardPage() {
 }
 
 function OwnerDashboard() {
-  const [range, setRange] = useState<DateRange>(defaultRange)
+  const [range, setRangeState] = useState<DateRange>(defaultRange)
+  // Escolha do gestor no seletor de período prevalece sobre o padrão
+  const pickedRange = useRef(false)
+  const setRange = (r: DateRange) => { pickedRange.current = true; setRangeState(r) }
   const [stats, setStats] = useState<Stats | null>(null)
   const [notifications, setNotifications] = useState<any>(null)
   const [loading, setLoading] = useState(true)
@@ -88,6 +92,13 @@ function OwnerDashboard() {
   const isRodrigues = tenant?.call_form_config?.rodrigues_custom === true
   const router = useRouter()
   const [cardsPending, setCardsPending] = useState<any[]>([])
+
+  // Eletromark (acerto por dia): o Início abre no dia de hoje, não no mês
+  useEffect(() => {
+    if (pickedRange.current || settlementOf(tenant) !== 'dia') return
+    const d = format(new Date(), 'yyyy-MM-dd')
+    setRangeState({ start: d, end: d, label: 'Hoje' })
+  }, [tenant])
 
   // Rodrigues: OS pagas no cartão esperando o dono informar o líquido
   useEffect(() => {

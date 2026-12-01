@@ -33,6 +33,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   const { tenant, isTecnico, loading: tenantLoading } = useTenant()
   // Eletromark: o técnico paga o Uber e recebe de volta no acerto
   const uberReimburse = tenant?.call_form_config?.uber_reimburse === true
+  // Eletromark: no retorno a peça sai da base da comissão, como num serviço normal
+  const partsShare = tenant?.call_form_config?.return_parts_share === true
   const [call, setCall] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -330,10 +332,12 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
             {chargedTotal > 0 && (
               <p className="text-xs text-slate-500 mt-1">
                 {paidPart ? `Peça R$ ${partsTotal.toFixed(2)} + serviço R$ ${returnService.toFixed(2)}. ` : ''}
-                Sua comissão é sobre R$ {Math.max(returnService - (uberCost || 0), 0).toFixed(2)}{uberCost > 0 ? ' (já sem o Uber)' : ''}.
+                {partsShare
+                  ? `Sua comissão é sobre R$ ${(chargedTotal - partsTotal - (uberCost || 0)).toFixed(2)} (valor − peças${uberCost > 0 ? ' − Uber' : ''}).`
+                  : `Sua comissão é sobre R$ ${Math.max(returnService - (uberCost || 0), 0).toFixed(2)}${uberCost > 0 ? ' (já sem o Uber)' : ''}.`}
               </p>
             )}
-            {chargedTotal <= 0 && <p className="text-xs text-slate-500 mt-1">Retorno em garantia: nada é cobrado do cliente.</p>}
+            {chargedTotal <= 0 && <p className="text-xs text-slate-500 mt-1">Retorno em garantia: nada é cobrado do cliente.{partsShare && partsTotal > 0 ? ` A sua % da peça (R$ ${partsTotal.toFixed(2)}) sai da sua comissão.` : ''}</p>}
           </div>
         )}
 

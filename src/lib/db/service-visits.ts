@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/client'
 
-export type VisitOutcome = 'aprovado' | 'aprovado_reagendado' | 'resolvido' | 'orcamento' | 'remarcado' | 'faltou_peca' | 'cliente_ausente' | 'nao_aprovou' | 'sem_conserto' | 'pagou_somente_visita' | 'outro'
+export type VisitOutcome = 'aprovado' | 'aprovado_reagendado' | 'resolvido' | 'orcamento' | 'remarcado' | 'faltou_peca' | 'cliente_ausente' | 'nao_aprovou' | 'sem_conserto' | 'sem_defeito' | 'pagou_somente_visita' | 'outro'
 
 export const VISIT_OUTCOME_LABEL: Record<string, string> = {
   aprovado: 'Serviço aprovado',
@@ -12,6 +12,7 @@ export const VISIT_OUTCOME_LABEL: Record<string, string> = {
   cliente_ausente: 'Cliente não estava em casa',
   nao_aprovou: 'Cliente não aprovou',
   sem_conserto: 'Não tem conserto',
+  sem_defeito: 'Não tinha defeito',
   pagou_somente_visita: 'Pagou somente a taxa de visita',
   outro: 'Outro',
 }
