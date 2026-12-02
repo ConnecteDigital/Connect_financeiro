@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { osCardGross } from '@/lib/payments'
+import { useTenant } from '@/lib/tenant-context'
 
 const fmt = (v: number) => `${v < 0 ? '− ' : ''}R$ ${Math.abs(Number(v || 0)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const one = (v: any) => Array.isArray(v) ? v[0] : v
@@ -23,6 +24,8 @@ export default function CommissionBreakdown({ entries, orders, pct, title = 'Res
   pct?: number | null
   title?: string
 }) {
+  const { tenant } = useTenant()
+  const partsShare = tenant?.call_form_config?.return_parts_share === true
   // Taxa de visita: o valor cobrado vem do chamado
   const visitIds = useMemo(() => entries
     .map(e => String(e.notes ?? ''))
@@ -39,6 +42,9 @@ export default function CommissionBreakdown({ entries, orders, pct, title = 'Res
   const r = useMemo(() => {
     let commission = 0, site = 0, gas = 0, uber = 0, other = 0
     const soIds = new Set<string>()
+    // Serviço que deu comissão negativa (peça maior que o valor: retorno,
+    // garantia): sai do bolso do técnico, então aparece em linha própria
+    const losses: { label: string; amount: number }[] = []
     let visitBruto = 0
     for (const e of entries) {
       const amount = Number(e.amount || 0)
@@ -50,24 +56,32 @@ export default function CommissionBreakdown({ entries, orders, pct, title = 'Res
         commission += amount
         visitBruto += visitIds ? (visitFees[notes.slice('taxa-visita:'.length)] ?? 0) : 0
       } else if (e.category === 'Pessoal' && e.source_service_order_id) {
-        commission += amount
-        soIds.add(e.source_service_order_id)
+        if (amount < 0) {
+          const so = orders[e.source_service_order_id]
+          const client = one(one(so?.call)?.client)?.name ?? one(so?.call)?.contact_name
+          losses.push({ label: `Peça sem cobrança${client ? ` — ${client}` : ''}${so?.os_number ? ` (${so.os_number})` : ''}`, amount })
+        } else {
+          commission += amount
+          soIds.add(e.source_service_order_id)
+        }
       } else other += amount
     }
     let bruto = visitBruto, parts = 0, uberBase = 0, cardFee = 0
     for (const id of soIds) {
       const so = orders[id]
       if (!so) continue
-      const isReturn = !!one(so.call)?.return_of_call_id
+      // Peça na base de toda OS (Eletromark): conta o valor recebido e a peça
+      const isReturn = !partsShare && !!one(so.call)?.return_of_call_id
       bruto += isReturn ? Number(so.return_service_value || 0) : Number(so.total_value || 0)
       if (!isReturn) parts += Number(so.parts_cost || 0)
       uberBase += Number(so.uber_cost || 0)
       if (so.card_net_value != null) cardFee += Math.max(osCardGross(so) - Number(so.card_net_value || 0), 0)
     }
     const liquido = Math.max(bruto - parts - uberBase - cardFee, 0)
-    const total = commission + site + gas + uber + other
-    return { bruto, parts, uberBase, cardFee, liquido, commission, site, gas, uber, other, total, services: soIds.size }
-  }, [entries, orders, visitFees, visitIds])
+    const lossTotal = losses.reduce((sum, l) => sum + l.amount, 0)
+    const total = commission + lossTotal + site + gas + uber + other
+    return { bruto, parts, uberBase, cardFee, liquido, commission, losses, site, gas, uber, other, total, services: soIds.size }
+  }, [entries, orders, visitFees, visitIds, partsShare])
 
   if (entries.length === 0) return null
 
@@ -89,6 +103,7 @@ export default function CommissionBreakdown({ entries, orders, pct, title = 'Res
       <Row label={`Comissão${pct ? ` (${pct}% do líquido)` : ''}`} value={r.commission} cls="text-zinc-800 font-semibold" />
       {r.site !== 0 && <Row label="Site (Google Ads)" value={r.site} cls="text-red-500" />}
       {r.gas !== 0 && <Row label="Gasolina (sua parte)" value={r.gas} cls="text-red-500" />}
+      {r.losses.map((l, i) => <Row key={i} label={l.label} value={l.amount} cls="text-red-500" />)}
       {r.other !== 0 && <Row label="Outros (ajustes, estornos)" value={r.other} cls={r.other < 0 ? 'text-red-500' : ''} />}
       <div className="border-t border-zinc-100 pt-1.5"><Row label="Comissão a receber" value={r.total - r.uber} strong /></div>
       {r.uber !== 0 && <Row label="Uber (ressarcimento)" value={r.uber} cls="text-emerald-600 font-semibold" />}
