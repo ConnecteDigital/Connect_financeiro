@@ -1,5 +1,6 @@
 'use client'
 
+import Portal from '@/components/Portal'
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { localYmd } from '@/lib/tecnico-queue'
@@ -25,6 +26,7 @@ export default function DayPicker({ value, marks, onPick, onClose, onMonthChange
   }
 
   return (
+    <Portal>
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(4px)' }} onClick={onClose}>
       <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-4" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
@@ -56,5 +58,6 @@ export default function DayPicker({ value, marks, onPick, onClose, onMonthChange
         <button type="button" onClick={() => { onPick(today); onClose() }} className="mt-3 w-full py-2 rounded-xl text-sm font-semibold bg-zinc-100 text-zinc-700">Hoje</button>
       </div>
     </div>
+    </Portal>
   )
 }

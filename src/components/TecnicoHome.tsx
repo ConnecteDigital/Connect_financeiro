@@ -3,7 +3,7 @@
 import { TecnicoFuelCard } from '@/components/FuelLogs'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { PhoneCall, CheckCircle, XCircle, Clock, Wallet, ChevronRight, ChevronLeft, CalendarDays, Timer, Lock, Search, X } from 'lucide-react'
+import { PhoneCall, CheckCircle, XCircle, Clock, RotateCcw, Wallet, ChevronRight, ChevronLeft, CalendarDays, Timer, Lock, Search, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useTenant } from '@/lib/tenant-context'
 import { getOpenVisit } from '@/lib/db/service-visits'
@@ -62,12 +62,13 @@ function CallRow({ c }: { c: any }) {
   )
 }
 
-type ListKey = 'total' | 'approved' | 'notApproved' | 'scheduled'
+type ListKey = 'total' | 'approved' | 'notApproved' | 'scheduled' | 'returns'
 const LIST_FILTER: Record<ListKey, (c: any) => boolean> = {
   total: () => true,
   approved: c => c.status === 'aprovado',
   notApproved: c => c.status === 'nao_aprovou' || c.status === 'pagou_somente_visita',
   scheduled: c => c.status === 'agendado',
+  returns: c => !!c.return_of_call_id,
 }
 
 interface Summary {
@@ -75,6 +76,7 @@ interface Summary {
   approved: number
   notApproved: number
   scheduled: number
+  returns: number
   commissionMonth: number
   commissionPending: number
 }
@@ -172,6 +174,7 @@ export default function TecnicoHome() {
         approved: calls.filter(c => c.status === 'aprovado').length,
         notApproved: calls.filter(c => c.status === 'nao_aprovou' || c.status === 'pagou_somente_visita').length,
         scheduled: calls.filter(c => c.status === 'agendado').length,
+        returns: calls.filter((c: any) => !!c.return_of_call_id).length,
         commissionMonth: expenses.reduce((s, e) => s + Number(e.amount || 0), 0),
         commissionPending: expenses.filter(e => e.status === 'pendente').reduce((s, e) => s + Number(e.amount || 0), 0),
       })
@@ -186,6 +189,7 @@ export default function TecnicoHome() {
     { key: 'approved', label: 'Aprovados', value: data?.approved, icon: CheckCircle, color: 'text-emerald-600', bg: 'bg-emerald-50' },
     { key: 'notApproved', label: 'Não aprovados', value: data?.notApproved, icon: XCircle, color: 'text-amber-600', bg: 'bg-amber-50' },
     { key: 'scheduled', label: 'Agendados', value: data?.scheduled, icon: Clock, color: 'text-violet-600', bg: 'bg-violet-50' },
+    { key: 'returns', label: 'Retornos', value: data?.returns, icon: RotateCcw, color: 'text-fuchsia-600', bg: 'bg-fuchsia-50' },
   ]
   const listCalls = listKey ? monthCalls.filter(LIST_FILTER[listKey]) : []
 

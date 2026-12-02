@@ -224,9 +224,9 @@ function ImprimirContent({ id }: { id: string }) {
 
   return (
     <>
-      <div className="print:hidden flex items-center max-w-3xl mx-auto pt-3 pb-2 px-3">
+      <div className="print:hidden sticky top-0 z-30 bg-white/95 backdrop-blur flex items-center max-w-3xl mx-auto pb-2 px-3" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}>
         <Link href={`/dashboard/chamados/${id}`}
-          className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 transition">
+          className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 bg-slate-100 rounded-xl px-3 py-2 transition">
           <ArrowLeft className="w-4 h-4" /> Voltar
         </Link>
       </div>

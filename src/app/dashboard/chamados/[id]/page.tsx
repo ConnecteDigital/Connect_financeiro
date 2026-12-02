@@ -7,7 +7,7 @@ import { ArrowLeft, Phone, CheckCircle, XCircle, Clock, Edit, DollarSign, User, 
 import Link from 'next/link'
 import { use } from 'react'
 import { useRouter } from 'next/navigation'
-import { getCall, deleteCall, getReturnCalls, getCallSummary } from '@/lib/db/calls'
+import { getCall, deleteCall, getReturnCalls, getCallSummary, updateCall } from '@/lib/db/calls'
 import { createClient } from '@/lib/supabase/client'
 import { getOriginLabel } from '@/lib/use-call-origins'
 import { useTenant } from '@/lib/tenant-context'
@@ -45,6 +45,49 @@ const serviceTypeLabel: Record<string, string> = {
 }
 
 const fmt = (v: number) => `R$ ${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+
+// Observação do chamado: o gestor edita só ela, sem abrir o "Editar" inteiro
+function NotesEditor({ callId, notes, onSaved }: { callId: string; notes: string | null; onSaved: (n: string | null) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(notes ?? '')
+  const [saving, setSaving] = useState(false)
+  async function save() {
+    setSaving(true)
+    try {
+      const value = text.trim() || null
+      await updateCall(callId, { notes: value })
+      onSaved(value)
+      setEditing(false)
+    } catch (e) {
+      console.error(e)
+      alert('Não foi possível salvar a observação.')
+    } finally { setSaving(false) }
+  }
+  if (!editing) {
+    return (
+      <div className="flex items-start justify-between gap-2">
+        <p className={`text-sm whitespace-pre-wrap ${notes ? 'text-slate-600' : 'text-slate-400 italic'}`}>{notes || 'Sem observação'}</p>
+        <button type="button" onClick={() => { setText(notes ?? ''); setEditing(true) }}
+          className="flex items-center gap-1 text-xs font-semibold text-slate-500 bg-slate-100 rounded-lg px-2 py-1 flex-shrink-0">
+          <Edit className="w-3.5 h-3.5" /> {notes ? 'Editar' : 'Adicionar'}
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-2">
+      <textarea rows={3} value={text} onChange={e => setText(e.target.value)} autoFocus
+        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none"
+        placeholder="Observação pro técnico..." />
+      <div className="flex gap-2 justify-end">
+        <button type="button" onClick={() => setEditing(false)} className="px-3 py-1.5 rounded-lg text-sm bg-slate-100 text-slate-600">Cancelar</button>
+        <button type="button" onClick={save} disabled={saving} className="px-3 py-1.5 rounded-lg text-sm font-semibold text-white bg-orange-500 disabled:opacity-60">
+          {saving ? 'Salvando...' : 'Salvar'}
+        </button>
+      </div>
+    </div>
+  )
+}
 
 export default function ChamadoDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -406,9 +449,11 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
               {call.scheduled_time ? `às ${String(call.scheduled_time).slice(0, 5)}` : 'qualquer horário'}
             </p>
             {call.visit_fee > 0 && (
-              <p className="text-sm text-slate-500 mt-1.5">Valor da visita: R$ {Number(call.visit_fee).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
+              <p className="text-sm text-slate-500 mt-1.5">Valor da visita: R$ {Number(call.visit_fee).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}{call.visit_fee_payment ? ` · pago em ${call.visit_fee_payment}` : ''}</p>
             )}
-            {call.notes && <p className="text-sm text-slate-500 mt-2 pt-2 border-t border-slate-50">{call.notes}</p>}
+            <div className="mt-2 pt-2 border-t border-slate-50">
+              <NotesEditor callId={id} notes={call.notes} onSaved={notes => setCall((c: any) => ({ ...c, notes }))} />
+            </div>
           </div>
 
           {/* Cliente */}
@@ -523,10 +568,10 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
                   <p className="text-slate-700 mt-0.5">📍 {call.call_address}</p>
                 </div>
               )}
-              {call.notes && (
+              {!isRodrigues && (
                 <div className="col-span-2 sm:col-span-3">
                   <p className="text-slate-400 text-xs uppercase tracking-wide font-medium">Observações</p>
-                  <p className="text-slate-700 mt-0.5">{call.notes}</p>
+                  <NotesEditor callId={id} notes={call.notes} onSaved={notes => setCall((c: any) => ({ ...c, notes }))} />
                 </div>
               )}
             </div>

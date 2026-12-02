@@ -35,6 +35,8 @@ export interface Tenant {
     return_parts_share?: boolean  // retorno: peça sai da base da comissão (técnico paga a % dela) — banco (v48)
     holidays?: string[]  // feriados da empresa além dos nacionais ("dd/mm" todo ano ou "aaaa-mm-dd") — comissão de domingo/feriado (v48)
     tecnico_stock_readonly?: boolean  // técnico só vê o estoque, não cadastra/edita/apaga (Eletromark)
+    visit_fee_payment_method?: boolean  // técnico informa como a taxa de visita foi paga (Rodrigues)
+    vitrine?: boolean  // conta Loja: link público da vitrine (Rodrigues Loja)
     uber_reimburse?: boolean  // Uber da OS é pago pelo técnico e volta pra ele no acerto (Eletromark) — banco (v45)
     visit_fee_commission?: boolean  // técnico ganha comissão sobre a taxa de visita (Eletromark) — lançado pelo banco (v44)
     appliance_types?: string[]                           // aparelhos do chamado (padrão = lista completa)

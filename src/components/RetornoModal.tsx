@@ -1,5 +1,6 @@
 'use client'
 
+import Portal from '@/components/Portal'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search, X, Loader2, ArrowLeft, UserPlus } from 'lucide-react'
@@ -185,8 +186,8 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    // z acima do BottomNav/MoreDrawer (z-40/z-50) do layout; no celular ocupa
-    // a tela toda e o conteúdo rola por dentro, pra nada ficar atrás da barra
+    // Pelo portal: fica por cima do menu de baixo e o dedo rola só a janela
+    <Portal>
     <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4" style={{ backdropFilter: 'blur(4px)', background: 'rgba(0,0,0,0.4)' }}>
       <div className="bg-white sm:rounded-2xl shadow-2xl w-full max-w-lg h-[100dvh] sm:h-auto sm:max-h-[90dvh] overflow-y-auto"
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)' }}>
@@ -394,5 +395,6 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
         )}
       </div>
     </div>
+    </Portal>
   )
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import Portal from '@/components/Portal'
 import { useEffect, useRef, useState } from 'react'
 import { X, ChevronLeft, ChevronRight, FileText, Paperclip } from 'lucide-react'
 
@@ -66,6 +67,7 @@ export default function PhotoGallery({ files, title = 'Fotos e arquivos' }: { fi
       </div>
 
       {open !== null && (
+        <Portal>
         <div className="fixed inset-0 z-[90] bg-black flex flex-col">
           <div className="flex items-center justify-between px-4 py-3 text-white" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 12px)' }}>
             <span className="text-sm font-semibold tabular-nums">{index + 1} de {images.length}</span>
@@ -94,6 +96,7 @@ export default function PhotoGallery({ files, title = 'Fotos e arquivos' }: { fi
             </>
           )}
         </div>
+        </Portal>
       )}
     </div>
   )

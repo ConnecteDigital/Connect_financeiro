@@ -1,11 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Plus, Search, X, Pencil, Trash2, ShoppingCart, PackagePlus, Package, Refrigerator, Camera } from 'lucide-react'
+import { Plus, Search, X, Pencil, Trash2, ShoppingCart, PackagePlus, Package, Refrigerator, Share2 } from 'lucide-react'
+import { useTenant } from '@/lib/tenant-context'
 import { ptDate } from '@/lib/period'
 import { getLojaItems, deleteLojaItem, mediaUrl, lojaErrorMessage, itemCostTotal, costsTotal, EQUIPMENT_TYPES, type LojaItem, type ItemKind } from '@/lib/db/loja'
 import Link from 'next/link'
-import { ItemFormModal, ReceiveModal, MediaSheet, ymdOf } from '@/components/LojaModals'
+import { ItemFormModal, ReceiveModal, MediaSheet, MediaThumb, ymdOf } from '@/components/LojaModals'
 import { toastSuccess, toastError } from '@/components/Toast'
 
 const fmt = (v: number) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
@@ -20,6 +21,17 @@ export default function LojaEstoque() {
   const [receive, setReceive] = useState<LojaItem | null>(null)
   const [mediaOf, setMediaOf] = useState<LojaItem | null>(null)
   const [loadError, setLoadError] = useState('')
+  // Vitrine pública (link pro cliente ver os produtos disponíveis)
+  const { tenant } = useTenant()
+  const vitrineOn = tenant?.call_form_config?.vitrine === true
+  async function shareLink(path: string, title: string) {
+    const url = `${window.location.origin}${path}`
+    try {
+      if (navigator.share) { await navigator.share({ title, url }); return }
+      await navigator.clipboard.writeText(url)
+      toastSuccess('Link copiado! É só colar no WhatsApp.')
+    } catch { /* cancelou o compartilhamento */ }
+  }
 
   const load = () => getLojaItems().then(l => { setItems(l); setLoadError('') }).catch(e => { console.error(e); setItems([]); setLoadError(lojaErrorMessage(e, 'Não foi possível carregar o estoque.')) })
   useEffect(() => { load() }, [])
@@ -49,6 +61,12 @@ export default function LojaEstoque() {
           <p className="text-sm text-zinc-500">Equipamentos e peças da loja</p>
           {items && items.length > 0 && <p className="text-sm text-zinc-700 mt-0.5">Total em estoque: <b>{fmt(stockValue(items))}</b></p>}
         </div>
+        {vitrineOn && tenant && (
+          <button type="button" onClick={() => shareLink(`/vitrine/${tenant.slug}`, 'Produtos disponíveis')}
+            className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2.5 rounded-xl bg-emerald-500 text-white flex-shrink-0">
+            <Share2 className="w-4 h-4" /> Vitrine
+          </button>
+        )}
       </div>
 
       {loadError && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{loadError}</p>}
@@ -118,7 +136,18 @@ export default function LojaEstoque() {
                         <button type="button" aria-label="Excluir" onClick={() => remove(i)} className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition"><Trash2 className="w-3.5 h-3.5" /></button>
                       </div>
                     </div>
-                    {/* Vender / chegou mais / fotos, sem ocupar a linha toda */}
+                    {/* Fotos e vídeos do item (toca pra ver grande) */}
+                    {i.media.length > 0 && (
+                      <button type="button" onClick={() => setMediaOf(i)} className="flex gap-1.5 mt-2" aria-label="Ver fotos e vídeos">
+                        {i.media.slice(0, 4).map((m, idx) => (
+                          <span key={m.path} className="relative block w-16 h-16 rounded-lg overflow-hidden border border-zinc-200 bg-zinc-100">
+                            <MediaThumb src={mediaUrl(m.path)} video={m.video} />
+                            {idx === 3 && i.media.length > 4 && <span className="absolute inset-0 bg-black/55 text-white text-xs font-bold flex items-center justify-center">+{i.media.length - 4}</span>}
+                          </span>
+                        ))}
+                      </button>
+                    )}
+                    {/* Vender / chegou mais, sem ocupar a linha toda */}
                     <div className="flex items-center gap-3 mt-1.5 text-xs font-semibold">
                       <Link href={`/dashboard/pedidos/novo?tipo=venda&item=${i.id}`} aria-disabled={i.quantity <= 0}
                         className={`flex items-center gap-1 text-emerald-600 ${i.quantity <= 0 ? 'opacity-40 pointer-events-none' : ''}`}>
@@ -127,9 +156,9 @@ export default function LojaEstoque() {
                       <button type="button" onClick={() => setReceive(i)} className="flex items-center gap-1 text-orange-600">
                         <PackagePlus className="w-3.5 h-3.5" /> Chegou
                       </button>
-                      {i.media.length > 0 && (
-                        <button type="button" onClick={() => setMediaOf(i)} className="flex items-center gap-1 text-zinc-500">
-                          <Camera className="w-3.5 h-3.5" /> {i.media.length} foto{i.media.length !== 1 ? 's' : ''}
+                      {vitrineOn && tenant && i.quantity > 0 && (
+                        <button type="button" onClick={() => shareLink(`/vitrine/${tenant.slug}/${i.id}`, i.name)} className="flex items-center gap-1 text-sky-600">
+                          <Share2 className="w-3.5 h-3.5" /> Link
                         </button>
                       )}
                     </div>

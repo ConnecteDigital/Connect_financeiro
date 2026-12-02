@@ -1,5 +1,6 @@
 'use client'
 
+import Portal from '@/components/Portal'
 import { useEffect, useState } from 'react'
 import { X, Loader2, Trash2, Lock } from 'lucide-react'
 import { getAuxiliaries } from '@/lib/db/auxiliaries'
@@ -69,6 +70,7 @@ export default function ScheduleBlockModal({ day, block, defaultAuxiliaryId, onC
   const input = 'w-full px-3 py-2.5 border border-zinc-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--primary)]'
 
   return (
+    <Portal>
     <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center" style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(4px)' }}>
       <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[95dvh] overflow-y-auto">
         <div className="sticky top-0 bg-white flex items-center justify-between px-5 py-4 border-b border-zinc-100 z-10">
@@ -152,5 +154,6 @@ export default function ScheduleBlockModal({ day, block, defaultAuxiliaryId, onC
         </div>
       </div>
     </div>
+    </Portal>
   )
 }

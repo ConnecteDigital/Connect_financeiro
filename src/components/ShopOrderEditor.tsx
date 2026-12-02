@@ -111,6 +111,9 @@ export default function ShopOrderEditor({ order, initialKind = 'servico', initia
 
   // CEP completo → preenche rua e bairro/cidade (sem apagar o que já foi digitado)
   const [cepBusy, setCepBusy] = useState(false)
+  // Número e complemento: vão juntos no endereço ao salvar ("Rua X, 125 - apto 2")
+  const [addrNumber, setAddrNumber] = useState('')
+  const [addrCompl, setAddrCompl] = useState('')
   async function onCep(raw: string) {
     set({ client_cep: raw || null })
     if (raw.replace(/\D/g, '').length !== 8) return
@@ -146,7 +149,10 @@ export default function ShopOrderEditor({ order, initialKind = 'servico', initia
     if (sale && total <= 0) { setError('Informe o valor do produto.'); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
     setSaving(true); setError('')
     try {
-      const clean: ShopOrderInput = { ...v, client_name: v.client_name.trim(), total }
+      const street = (v.client_address ?? '').trim()
+      const extra = [addrNumber.trim(), addrCompl.trim()].filter(Boolean)
+      const fullAddress = extra.length ? `${street}${street ? ', ' : ''}${addrNumber.trim()}${addrCompl.trim() ? `${addrNumber.trim() ? ' - ' : ''}${addrCompl.trim()}` : ''}` : street
+      const clean: ShopOrderInput = { ...v, client_name: v.client_name.trim(), client_address: fullAddress || null, total }
       if (sale) {
         // Venda: uma forma de pagamento; taxa da maquininha só no cartão; dono só na revenda
         const id = await saveSale({
@@ -227,7 +233,11 @@ export default function ShopOrderEditor({ order, initialKind = 'servico', initia
           <F label={cepBusy ? 'CEP · buscando...' : 'CEP'}><input value={v.client_cep ?? ''} onChange={e => onCep(e.target.value)} className={input} placeholder="00000-000" inputMode="numeric" /></F>
         </div>
         {sale && <F label="CPF (opcional)"><input value={v.client_cpf ?? ''} onChange={e => set({ client_cpf: e.target.value || null })} className={input} placeholder="000.000.000-00" inputMode="numeric" /></F>}
-        <F label="Endereço"><input value={v.client_address ?? ''} onChange={e => set({ client_address: e.target.value || null })} className={input} placeholder="Rua, número, complemento" /></F>
+        <F label="Endereço (rua)"><input value={v.client_address ?? ''} onChange={e => set({ client_address: e.target.value || null })} className={input} placeholder="Rua / avenida" /></F>
+        <div className="grid grid-cols-2 gap-3">
+          <F label="Número"><input value={addrNumber} onChange={e => setAddrNumber(e.target.value)} className={input} placeholder="Ex: 125" inputMode="numeric" /></F>
+          <F label="Complemento"><input value={addrCompl} onChange={e => setAddrCompl(e.target.value)} className={input} placeholder="Apto, bloco..." /></F>
+        </div>
         <F label="Bairro / Cidade"><input value={v.client_city ?? ''} onChange={e => set({ client_city: e.target.value || null })} className={input} placeholder="Ex: Jardim Leblon, Belo Horizonte-MG" /></F>
       </Block>
 

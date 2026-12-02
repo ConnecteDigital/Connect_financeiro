@@ -112,7 +112,7 @@ function RomaneioContent({ id }: { id: string }) {
   return (
     <>
       {/* Back link */}
-      <div className="print:hidden flex items-center max-w-[500px] mx-auto pt-3 pb-3 px-3">
+      <div className="print:hidden sticky top-0 z-30 bg-white/95 backdrop-blur flex items-center max-w-[500px] mx-auto pb-3 px-3" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}>
         <Link href={`/dashboard/chamados/${id}`}
           className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 transition">
           <ArrowLeft className="w-4 h-4" /> Voltar

@@ -173,6 +173,12 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
       )}
 
       {/* Serviço que não foi fechado: relatório pro cliente / prestação de contas */}
+      {call.status === 'pagou_somente_visita' && (call.visit_fee > 0 || call.visit_fee_payment) && (
+        <p className="text-sm rounded-lg bg-cyan-50 border border-cyan-100 text-cyan-800 px-3 py-2">
+          Taxa de visita{call.visit_fee > 0 ? ` R$ ${Number(call.visit_fee).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : ''}{call.visit_fee_payment ? ` · paga em ${call.visit_fee_payment}` : ''}
+        </p>
+      )}
+
       {['orcamento', 'nao_aprovou', 'pagou_somente_visita'].includes(call.status) && !so && (
         <Link href={`/dashboard/chamados/${call.id}/relatorio`}
           className="flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold bg-white border border-slate-200 text-slate-700">

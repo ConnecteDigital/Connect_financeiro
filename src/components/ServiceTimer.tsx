@@ -43,6 +43,9 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
   const router = useRouter()
   const { isTecnico, tenant } = useTenant()
   const noDefect = tenant?.call_form_config?.reason_sem_defeito === true
+  // "Pagou somente a taxa": o técnico diz como o cliente pagou (Rodrigues)
+  const askFeePayment = tenant?.call_form_config?.visit_fee_payment_method === true
+  const [feePay, setFeePay] = useState('')
   const [visits, setVisits] = useState<any[]>([])
   const [loaded, setLoaded] = useState(false)
   const [now, setNow] = useState(() => Date.now())
@@ -150,6 +153,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
     : reasonCfg.date === 'required' && !newDate ? 'Escolha a nova data'
     : reasonCfg.time && !newTime ? 'Escolha o novo horário'
     : reasonCfg.notes && !notes.trim() ? 'Escreva uma observação'
+    : askFeePayment && reasonCfg.value === 'pagou_somente_visita' && !feePay ? 'Escolha como o cliente pagou a taxa'
     : ''
   const canConfirmEnd = !missing
 
@@ -163,6 +167,10 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
     setBusy(true); setError('')
     try {
       await finishServiceVisit(callId, reasonCfg.value, notes, reasonCfg.date === 'none' ? undefined : (newDate || undefined), reasonCfg.time ? (newTime || undefined) : undefined)
+      if (askFeePayment && reasonCfg.value === 'pagou_somente_visita' && feePay) {
+        const { error: payErr } = await createClient().rpc('set_visit_fee_payment', { p_call_id: callId, p_method: feePay })
+        if (payErr) console.error(payErr)
+      }
       // Fotos de como encontrou o aparelho: sobem depois de encerrar (se alguma falhar, o encerramento vale)
       if (photos.length > 0) {
         const storage = createClient().storage.from('chamados-anexos')
@@ -173,7 +181,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
         photos.forEach(p => URL.revokeObjectURL(p.preview))
       }
       setEndOpen(false)
-      setNotes(''); setNewDate(''); setNewTime(''); setReason(null); setPhotos([])
+      setNotes(''); setNewDate(''); setNewTime(''); setReason(null); setPhotos([]); setFeePay('')
       load()
       onChanged()
     } catch (e: any) {
@@ -382,6 +390,19 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
                       className="w-full border border-zinc-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400" />
                   </div>
                 )}
+              </div>
+            )}
+            {askFeePayment && reason === 'pagou_somente_visita' && (
+              <div>
+                <label className="block text-xs font-medium text-zinc-500 mb-1.5">Como o cliente pagou a taxa? *</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {['PIX', 'Dinheiro', 'Cartão'].map(m => (
+                    <button key={m} type="button" onClick={() => setFeePay(m)}
+                      className={`py-2.5 rounded-xl text-sm font-semibold border transition ${feePay === m ? 'bg-orange-500 border-orange-500 text-white' : 'bg-white border-zinc-200 text-zinc-600'}`}>
+                      {m}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
             {reasonCfg?.time && (
