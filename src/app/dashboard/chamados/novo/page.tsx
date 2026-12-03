@@ -1,5 +1,6 @@
 'use client'
 
+import { servicesForAppliance } from '@/lib/service-config'
 import MoneyInput from '@/components/MoneyInput'
 import { useState, useEffect, useRef } from 'react'
 import { ArrowLeft, Save, Loader2, CalendarDays, Camera, Paperclip, FileText, X, Plus, Trash2, Navigation } from 'lucide-react'
@@ -69,6 +70,13 @@ const CALL_STATUSES_RODRIGUES = [
   { value: 'pagou_somente_visita', label: 'Pagou somente a visita' },
 ]
 
+// "Agendado / orçamento aprovado": vai como agendado, já marcado como serviço
+// aprovado (o técnico vê o selo "Serviço" em vez de "Orçamento")
+const CALL_STATUSES_SIMPLE = [
+  { value: 'agendado', label: 'Agendado' },
+  { value: 'agendado_aprovado', label: 'Agendado / orçamento aprovado' },
+]
+
 const PAYMENT_METHODS = ['Dinheiro', 'Cartão', 'PIX', 'Boleto']
 const AUX_TYPE_LABEL: Record<string, string> = { dono: 'Dono', tecnico: 'Técnico', auxiliar: 'Auxiliar' }
 const AUX_TYPE_STYLE: Record<string, { background: string; color: string }> = {
@@ -88,7 +96,9 @@ export default function NovoChamadoPage() {
   const isSimplified = tenant?.call_form_config?.simplified === true
   const isMillenium = tenant?.call_form_config?.millenium_custom_os === true
   const isRodrigues = tenant?.call_form_config?.rodrigues_custom === true
-  const callStatusOptions = isRodrigues ? CALL_STATUSES_RODRIGUES : CALL_STATUSES
+  // Eletromark: no agendamento só "Agendado" ou "Agendado / orçamento aprovado"
+  const simpleStatus = isRodrigues && tenant?.call_form_config?.simple_status === true
+  const callStatusOptions = simpleStatus ? CALL_STATUSES_SIMPLE : isRodrigues ? CALL_STATUSES_RODRIGUES : CALL_STATUSES
   const [selectedCategory, setSelectedCategory] = useState('')
   const serviceCategory = selectedCategory
   const [saving, setSaving] = useState(false)
@@ -96,6 +106,8 @@ export default function NovoChamadoPage() {
   const [teams, setTeams] = useState<any[]>([])
   const [auxiliaries, setAuxiliaries] = useState<any[]>([])
   const [categoryNames, setCategoryNames] = useState<string[]>([])
+  // Grupo de cada serviço (Geladeira/Freezer, Máquina de Lavar/Lava e Seca)
+  const [serviceCats, setServiceCats] = useState<Record<string, string | null>>({})
   const { origins: callOrigins } = useCallOrigins()
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -135,6 +147,9 @@ export default function NovoChamadoPage() {
   const [cepError, setCepError] = useState(false)
   const [visitFee, setVisitFee] = useState(0)
   const [recentVisitFees, setRecentVisitFees] = useState<number[]>([])
+  // Eletromark: valores fixos da visita (50, 80, 100, 120, 150) no lugar dos últimos usados
+  const fixedFees = tenant?.call_form_config?.visit_fee_options
+  const visitFeeOptions: number[] | null = Array.isArray(fixedFees) && fixedFees.length ? fixedFees.map(Number) : null
 
   useEffect(() => {
     if (isRodrigues) setRecentVisitFees(getRecentVisitFees())
@@ -170,7 +185,7 @@ export default function NovoChamadoPage() {
   }
 
   const isApproved = callStatus === 'aprovado'
-  const isScheduled = callStatus === 'agendado'
+  const isScheduled = callStatus === 'agendado' || callStatus === 'agendado_aprovado'
 
   // Serviços
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
@@ -256,6 +271,7 @@ export default function NovoChamadoPage() {
         setTeams(t)
         setAuxiliaries(aux)
         setCategoryNames(sts.map((s: any) => s.name))
+        setServiceCats(Object.fromEntries(sts.map((s: any) => [s.name, s.category ?? null])))
         // Auto-add default dono when commissions enabled
         if (commissionsEnabled) {
           const defaultDono = aux.find((a: any) => a.type === 'dono' && a.is_default)
@@ -490,7 +506,7 @@ export default function NovoChamadoPage() {
     setError('')
     try {
       let finalClientId = clientId
-      if (!clientId && contactName.trim() && (callStatus === 'aprovado' || callStatus === 'agendado')) {
+      if (!clientId && contactName.trim() && (callStatus === 'aprovado' || isScheduled)) {
         try {
           const created = await createClient_({
             name: contactName.trim(),
@@ -521,7 +537,7 @@ export default function NovoChamadoPage() {
         contact_name: contactName || null,
         contact_phone: contactPhone || null,
         origin: isRodrigues ? 'Direto' : origins.join(', '),
-        status: callStatus,
+        status: callStatus === 'agendado_aprovado' ? 'agendado' : callStatus,
         notes: callNotes || null,
         service_category: serviceCategoryText || null,
         scheduled_date: isScheduled ? scheduledDate || null : null,
@@ -537,6 +553,7 @@ export default function NovoChamadoPage() {
         ...(isRodrigues && deviceModel.trim() ? { device_model: deviceModel.trim() } : {}),
         visit_fee: isRodrigues && isScheduled && visitFee > 0 ? visitFee : null,
         technician_id: isRodrigues ? (technicianId || auxiliaryId || null) : null,
+        ...(simpleStatus ? { pre_approved: callStatus === 'agendado_aprovado' } : {}),
         ...(isRodrigues && isScheduled ? { duration_minutes: durationMin } : {}),
         ...(isRodrigues ? {
           address_number: addressExtra.number || null,
@@ -1241,7 +1258,7 @@ export default function NovoChamadoPage() {
                     setScheduledDriver(aux?.name ?? '')
                   }}
                     className="w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 bg-white">
-                    <option value="">Selecione o técnico...</option>
+                    <option value="">Técnico a confirmar</option>
                     {auxiliaries.filter(a => a.type === 'tecnico').map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
                 ) : (
@@ -1256,9 +1273,9 @@ export default function NovoChamadoPage() {
                   <MoneyInput min="0" step="0.01" value={visitFee || ''} onChange={e => setVisitFee(Number(e.target.value))}
                     placeholder="0,00"
                     className="w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 bg-white" />
-                  {recentVisitFees.length > 0 && (
+                  {(visitFeeOptions ?? recentVisitFees).length > 0 && (
                     <div className="flex flex-wrap gap-2 mt-2">
-                      {recentVisitFees.map(v => (
+                      {(visitFeeOptions ?? recentVisitFees).map(v => (
                         <button key={v} type="button" onClick={() => setVisitFee(v)}
                           className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${visitFee === v ? 'bg-orange-500 border-orange-500 text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-orange-300'}`}>
                           R$ {v.toFixed(2)}
@@ -1281,7 +1298,7 @@ export default function NovoChamadoPage() {
             brand={deviceBrand} setBrand={setDeviceBrand}
             brandOther={deviceBrandOther} setBrandOther={setDeviceBrandOther}
             model={deviceModel} setModel={setDeviceModel}
-            serviceNames={categoryNames}
+            serviceNames={servicesForAppliance(categoryNames, serviceCats, applianceType, tenant)}
             service={rodService}
             onServiceChange={sv => setRodriguesSelection(applianceType, sv)}
             line={serviceLines[0]}

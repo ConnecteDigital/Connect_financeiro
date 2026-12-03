@@ -34,6 +34,10 @@ export function customChannels(tenant: TenantLike): Channel[] {
 }
 
 export function channelsFor(tenant: TenantLike): Channel[] {
+  // Lista própria da empresa no lugar das padrão (Eletromark: WhatsApp,
+  // Ligação, Loja Eletromark, Site/Google)
+  const own = tenant?.call_form_config?.call_channels
+  if (Array.isArray(own) && own.length) return own.filter((c: any) => c?.value && c?.label)
   const extra = customChannels(tenant)
   const out = [...BASE_CHANNELS, ...extra]
   if (isNovoAmbiental(tenant) && !out.some(c => c.value === GOOGLE_MAPS.value)) out.push(GOOGLE_MAPS)

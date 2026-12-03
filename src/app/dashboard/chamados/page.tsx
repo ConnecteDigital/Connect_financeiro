@@ -124,7 +124,7 @@ export default function ChamadosPage() {
   const [actionRefuseReason, setActionRefuseReason] = useState('nao_aprovou')
   const [actionRefuseNotes, setActionRefuseNotes] = useState('')
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const { lockOf, visitsOf, reload: reloadQueue } = useTecnicoQueue(isTecnico)
+  const { lockOf, visitsOf, reload: reloadQueue, preApproved } = useTecnicoQueue(isTecnico)
   const [finishedTab, setFinishedTab] = useState(FINISHED_TABS[0].key)
   useEffect(() => { if (restored.current) { try { sessionStorage.setItem(TAB_KEY, finishedTab) } catch { /* ignora */ } } }, [finishedTab])
 
@@ -601,7 +601,7 @@ export default function ChamadosPage() {
                 const lock = lockOf(c)
                 const time = c.scheduled_time ? String(c.scheduled_time).slice(0, 5) : null
                 const name = c.client?.name ?? c.contact_name ?? 'Sem identificação'
-                const kind = callKind(c, visitsOf(c.id))
+                const kind = callKind(c, visitsOf(c.id), preApproved)
                 const head = (
                   <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                     <p className={`font-semibold text-sm truncate ${lock.locked ? 'text-zinc-700' : 'text-zinc-900'}`}>

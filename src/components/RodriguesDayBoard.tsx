@@ -183,7 +183,7 @@ export default function RodriguesDayBoard({ calls, day, blocks = [], onEditBlock
       if (!tecnicos.some(t => t.id === tid)) out.push(build(tid, 'Técnico removido', list))
     }
     out.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
-    if (noTec.length) out.push(build('none', 'Sem técnico', noTec))
+    if (noTec.length) out.push(build('none', 'Técnico a confirmar', noTec))
     return out
   }, [calls, tecnicos, visits, now, dayStart, blocks])
 

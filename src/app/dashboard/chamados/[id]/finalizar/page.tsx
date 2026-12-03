@@ -27,12 +27,30 @@ const inputCls = 'w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm 
 // Técnico (Rodrigues) completa a OS do chamado que ele aprovou. Só mexe
 // na OS (valor, peças, pagamento, descrição, fotos) — nunca no chamado
 // que o dono cadastrou.
+// Pergunta Sim / Não (fechamento completo da Eletromark)
+function YesNo({ label, value, onChange }: { label: string; value: '' | 'sim' | 'nao'; onChange: (v: 'sim' | 'nao') => void }) {
+  return (
+    <div>
+      <label className="block text-sm font-medium text-slate-700 mb-2">{label}</label>
+      <div className="grid grid-cols-2 gap-2">
+        {([['sim', 'Sim'], ['nao', 'Não']] as const).map(([v, l]) => (
+          <button key={v} type="button" onClick={() => onChange(v)}
+            className={`py-2.5 rounded-xl text-sm font-semibold border transition ${value === v ? 'bg-orange-500 border-orange-500 text-white' : 'bg-white border-slate-200 text-slate-600'}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function FinalizarServicoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const router = useRouter()
   const { tenant, isTecnico, loading: tenantLoading } = useTenant()
   // Eletromark: o técnico paga o Uber e recebe de volta no acerto
   const uberReimburse = tenant?.call_form_config?.uber_reimburse === true
+  const strict = tenant?.call_form_config?.strict_finish === true
   // Eletromark: no retorno a peça sai da base da comissão, como num serviço normal
   const partsShare = tenant?.call_form_config?.return_parts_share === true
   const [call, setCall] = useState<any>(null)
@@ -57,6 +75,12 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([])
   const cameraRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  // Fechamento completo obrigatório (Eletromark): responde peça e Uber,
+  // descreve o serviço e fotografa o termo de garantia
+  const [usedParts, setUsedParts] = useState<'' | 'sim' | 'nao'>('')
+  const [hadUber, setHadUber] = useState<'' | 'sim' | 'nao'>('')
+  const [termoFiles, setTermoFiles] = useState<PendingFile[]>([])
+  const termoRef = useRef<HTMLInputElement>(null)
 
   const so = call?.service_orders?.[0] ?? null
   // Retorno (garantia): não cobra o serviço, só a peça, se o cliente pagar
@@ -90,6 +114,9 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         setStockLines(lines)
         const stockTotal = lines.reduce((s, l) => s + l.total_value, 0)
         setExtraPartsCost(Math.max(0, Number(existing.parts_cost ?? 0) - stockTotal))
+        // Correção de um serviço já fechado: as perguntas já vêm respondidas
+        setUsedParts(Number(existing.parts_cost ?? 0) > 0 ? 'sim' : 'nao')
+        setHadUber(Number(existing.uber_cost ?? 0) > 0 ? 'sim' : 'nao')
       }
     }).catch(console.error).finally(() => setLoading(false))
   }, [id])
@@ -131,6 +158,20 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   const withGuarantee = !isReturn || returnService > 0
   const needsPayment = chargedTotal > 0
 
+  function fail(msg: string) { setError(msg); return false }
+  function strictOk(): boolean {
+    if (!strict) return true
+    if (!usedParts) return fail('Responda se usou peça.')
+    if (usedParts === 'sim' && partsTotal <= 0) return fail('Lance as peças que você usou.')
+    if (!hadUber) return fail('Responda se teve Uber.')
+    if (hadUber === 'sim' && !(uberCost > 0)) return fail('Informe o valor do Uber.')
+    if (withGuarantee && usedParts === 'sim' && cleanPartsGuarantee(partsGuarantee).length === 0) return fail('Informe a garantia das peças.')
+    if (!observations.trim()) return fail('Descreva o serviço que foi feito.')
+    if (!so && termoFiles.length === 0) return fail('Tire a foto do termo de garantia.')
+    if (!so && pendingFiles.length === 0) return fail('Tire pelo menos uma foto do serviço.')
+    return true
+  }
+
   async function handleSave() {
     if (!isReturn && value <= 0) { setError('Informe o valor total recebido.'); return }
     if (isReturn && paidPart && chargedTotal <= 0) { setError('Informe quanto o cliente pagou (ou marque que ele não pagou a peça).'); return }
@@ -138,6 +179,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
     if (withGuarantee && guarantee === 'none' && !noGuaranteeReason.trim()) { setError('Escreva por que o serviço não tem garantia.'); return }
     const lines = needsPayment ? paymentLines.filter(l => l.method) : []
     if (needsPayment && lines.length === 0) { setError('Escolha a forma de pagamento.'); return }
+    if (!strictOk()) return
     setSaving(true); setError('')
     try {
       const category = call.service_category || call.appliance_type || 'Serviço'
@@ -201,6 +243,11 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         const safeName = file.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
         return supabase.storage.from('chamados-anexos').upload(`${id}/${Date.now()}_${safeName}`, file)
       }))
+      // Termo de garantia: marcado no nome pra aparecer na galeria do gestor
+      await Promise.all(termoFiles.map(({ file }, i) => {
+        const safeName = file.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
+        return supabase.storage.from('chamados-anexos').upload(`${id}/${Date.now() + i}_termo_${safeName}`, file)
+      }))
 
       await syncOsAutoExpenses(soId)
       toastSuccess(so ? 'Correção salva!' : 'Serviço concluído!')
@@ -259,8 +306,13 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
           </div>
         )}
 
+        {strict && (
+          <YesNo label="Usou peça nesse serviço? *" value={usedParts}
+            onChange={v => { setUsedParts(v); if (v === 'nao') { setStockLines([]); setExtraPartsCost(0) } }} />
+        )}
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-2">Peças usadas</label>
+          {(!strict || usedParts === 'sim') && <>
+          <label className="block text-sm font-medium text-slate-700 mb-2">Peças usadas{strict ? ' *' : ''}</label>
           {call.technician_id ? (
             <StockPartPicker items={stockItems} onAdd={addStockLine} />
           ) : (
@@ -285,14 +337,20 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
             <MoneyInput min="0" step="0.01" value={extraPartsCost || ''} onChange={e => setExtraPartsCost(Number(e.target.value))}
               className={inputCls} placeholder="0,00" />
           </div>
-          <div className="mt-3">
-            <label className="block text-xs font-medium text-slate-600 mb-1">{uberReimburse ? 'Uber que você pagou nesse serviço (R$)' : 'Custo de Uber pra trazer peça (R$)'}</label>
+          </>}
+          {strict && (
+            <div className="mt-3">
+              <YesNo label="Teve Uber nesse serviço? *" value={hadUber} onChange={v => { setHadUber(v); if (v === 'nao') setUberCost(0) }} />
+            </div>
+          )}
+          {(!strict || hadUber === 'sim') && <div className="mt-3">
+            <label className="block text-xs font-medium text-slate-600 mb-1">{uberReimburse ? 'Uber que você pagou nesse serviço (R$)' : 'Custo de Uber pra trazer peça (R$)'}{strict ? ' *' : ''}</label>
             <MoneyInput min="0" step="0.01" value={uberCost || ''} onChange={e => setUberCost(Number(e.target.value))}
               className={inputCls} placeholder="0,00 — deixe em branco se não teve" />
             <p className="text-xs text-slate-400 mt-1">{uberReimburse
               ? 'Volta pra você no acerto do dia, junto com a comissão. É descontado do valor antes de calcular a comissão, igual à peça.'
               : 'É descontado do valor antes de calcular a comissão, igual à peça.'}</p>
-          </div>
+          </div>}
         </div>
 
         {isReturn && partsTotal > 0 && (
@@ -363,20 +421,44 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
 
         {withGuarantee && (
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Garantia das peças <span className="font-normal text-slate-400">(opcional)</span></label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Garantia das peças {strict && usedParts === 'sim' ? '*' : <span className="font-normal text-slate-400">(opcional)</span>}</label>
             <p className="text-xs text-slate-400 mb-2">Se alguma peça tem garantia diferente (ex.: compressor, 6 meses), coloque aqui. Sai na OS e no certificado.</p>
             <PartsGuaranteeEditor value={partsGuarantee} onChange={setPartsGuarantee} suggestions={stockLines.map(l => l.item_name)} inputCls={inputCls} />
           </div>
         )}
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1.5">Descrição do serviço</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1.5">Descrição do serviço{strict ? ' *' : ''}</label>
           <textarea rows={3} value={observations} onChange={e => setObservations(e.target.value)}
             placeholder="O que foi feito..." className={`${inputCls} resize-none`} />
         </div>
 
+        {strict && (
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Foto do termo de garantia {so ? <span className="font-normal text-slate-400">(se quiser trocar)</span> : '*'}</label>
+            <button type="button" onClick={() => termoRef.current?.click()}
+              className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-sm font-semibold">
+              <Camera className="w-4 h-4" /> Fotografar termo assinado
+            </button>
+            <input ref={termoRef} type="file" accept="image/*" capture="environment" className="hidden"
+              onChange={e => { const f = e.target.files?.[0]; if (f) setTermoFiles(prev => [...prev, { id: `${Date.now()}`, file: f, preview: URL.createObjectURL(f) }]); e.target.value = '' }} />
+            {termoFiles.length > 0 && (
+              <div className="grid grid-cols-3 gap-2 mt-2">
+                {termoFiles.map(f => (
+                  <div key={f.id} className="relative rounded-lg overflow-hidden border-2 border-emerald-300 bg-slate-50">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={f.preview} alt="Termo de garantia" className="w-full h-20 object-cover" />
+                    <button type="button" onClick={() => setTermoFiles(prev => prev.filter(x => x.id !== f.id))}
+                      className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1"><X className="w-3 h-3" /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-2">Fotos e arquivos do serviço</label>
+          <label className="block text-sm font-medium text-slate-700 mb-2">Fotos e arquivos do serviço{strict && !so ? ' *' : ''}</label>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => cameraRef.current?.click()}
               className="flex items-center gap-2 px-4 py-2.5 bg-orange-50 border border-orange-200 text-orange-600 rounded-xl text-sm font-medium hover:bg-orange-100 transition">

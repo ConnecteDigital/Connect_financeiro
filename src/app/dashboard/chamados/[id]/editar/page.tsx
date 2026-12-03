@@ -1,5 +1,6 @@
 'use client'
 
+import { servicesForAppliance } from '@/lib/service-config'
 import PartsGuaranteeEditor from '@/components/PartsGuaranteeEditor'
 import { cleanPartsGuarantee, type PartGuarantee } from '@/lib/parts-guarantee'
 import MoneyInput from '@/components/MoneyInput'
@@ -89,6 +90,8 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
   const [teams, setTeams] = useState<any[]>([])
   const [auxiliaries, setAuxiliaries] = useState<any[]>([])
   const [categoryNames, setCategoryNames] = useState<string[]>([])
+  // Grupo de cada serviço (Geladeira/Freezer, Máquina de Lavar/Lava e Seca)
+  const [serviceCats, setServiceCats] = useState<Record<string, string | null>>({})
   const { origins: callOrigins } = useCallOrigins()
   const { tenant, isTecnico } = useTenant()
   const commissionsEnabled = tenant?.enable_commissions ?? false
@@ -188,6 +191,8 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
   const [hadModel, setHadModel] = useState(false)
   const [visitFee, setVisitFee] = useState(0)
   const [recentVisitFees, setRecentVisitFees] = useState<number[]>([])
+  const fixedFees = tenant?.call_form_config?.visit_fee_options
+  const visitFeeOptions: number[] | null = Array.isArray(fixedFees) && fixedFees.length ? fixedFees.map(Number) : null
   const [stockItems, setStockItems] = useState<any[]>([])
   const [stockLines, setStockLines] = useState<{ stock_item_id: string; item_name: string; quantity: number; unit_value: number; total_value: number }[]>([])
 
@@ -203,6 +208,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
       setStockItems(stock)
       const typeNames: string[] = sts.map((st: any) => st.name)
       setCategoryNames(typeNames)
+      setServiceCats(Object.fromEntries(sts.map((s: any) => [s.name, s.category ?? null])))
 
       // Preencher dados do chamado
       setCallDate(call.date)
@@ -907,9 +913,9 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
             <MoneyInput min="0" step="0.01" value={visitFee || ''} onChange={e => setVisitFee(Number(e.target.value))}
               placeholder="0,00"
               className="w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-orange-400" />
-            {recentVisitFees.length > 0 && (
+            {(visitFeeOptions ?? recentVisitFees).length > 0 && (
               <div className="flex flex-wrap gap-2 mt-2">
-                {recentVisitFees.map(v => (
+                {(visitFeeOptions ?? recentVisitFees).map(v => (
                   <button key={v} type="button" onClick={() => setVisitFee(v)}
                     className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${visitFee === v ? 'bg-orange-500 border-orange-500 text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-orange-300'}`}>
                     R$ {v.toFixed(2)}
@@ -975,7 +981,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
                     setCallDriverName(aux?.name ?? '')
                   }}
                     className="w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 bg-white">
-                    <option value="">Selecione o técnico...</option>
+                    <option value="">Técnico a confirmar</option>
                     {auxiliaries.filter(a => a.type === 'tecnico').map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
                   )}
@@ -993,7 +999,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
             brand={deviceBrand} setBrand={setDeviceBrand}
             brandOther={deviceBrandOther} setBrandOther={setDeviceBrandOther}
             model={deviceModel} setModel={setDeviceModel}
-            serviceNames={categoryNames}
+            serviceNames={servicesForAppliance(categoryNames, serviceCats, applianceType, tenant)}
             service={rodService}
             onServiceChange={sv => setRodriguesSelection(applianceType, sv)}
             line={serviceLines[0]}

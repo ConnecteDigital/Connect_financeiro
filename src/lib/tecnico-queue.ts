@@ -46,8 +46,10 @@ export interface VisitInfo { call_id: string; started_at: string; finished_at: s
 
 // Tipo do chamado mostrado no selo da fila do técnico
 export type CallKind = 'Retorno' | 'Serviço' | 'Orçamento'
-export function callKind(call: { return_of_call_id?: string | null }, visits: VisitInfo[]): CallKind {
+export function callKind(call: { id?: string; return_of_call_id?: string | null; pre_approved?: boolean | null }, visits: VisitInfo[], preApproved?: Set<string>): CallKind {
   if (call.return_of_call_id) return 'Retorno'
+  // Agendado já como "orçamento aprovado" pelo gestor
+  if (call.pre_approved || (call.id && preApproved?.has(call.id))) return 'Serviço'
   // Já teve uma visita que terminou em orçamento: agora é a execução
   if (visits.some(v => v.finished_at && (v.outcome === 'orcamento' || v.outcome === 'aprovado_reagendado'))) return 'Serviço'
   return 'Orçamento'
@@ -112,6 +114,9 @@ export function useTecnicoQueue(enabled: boolean) {
   const [calls, setCalls] = useState<QueueCall[]>([])
   const [openIds, setOpenIds] = useState<Set<string>>(new Set())
   const [visits, setVisits] = useState<VisitInfo[]>([])
+  // Chamados agendados como "orçamento aprovado" (coluna da migration_v51;
+  // sem ela a consulta falha e nada muda)
+  const [preApproved, setPreApproved] = useState<Set<string>>(new Set())
   const [today, setToday] = useState(localYmd)
   const [nowMin, setNowMin] = useState(minutesNow)
   const [loaded, setLoaded] = useState(false)
@@ -131,6 +136,8 @@ export function useTecnicoQueue(enabled: boolean) {
     setOpenIds(new Set(allVisits.filter(v => !v.finished_at).map(v => v.call_id)))
     setToday(localYmd())
     setLoaded(true)
+    const pre = await supabase.from('calls').select('id').eq('pre_approved', true).in('status', ['agendado'])
+    if (!pre.error) setPreApproved(new Set((pre.data ?? []).map((c: any) => c.id)))
   }, [enabled])
 
   useEffect(() => {
@@ -162,5 +169,5 @@ export function useTecnicoQueue(enabled: boolean) {
 
   const visitsOf = useCallback((callId: string) => visits.filter(v => v.call_id === callId), [visits])
 
-  return { loaded: !enabled || loaded, lockOf, visitsOf, reload: load }
+  return { loaded: !enabled || loaded, lockOf, visitsOf, reload: load, preApproved }
 }

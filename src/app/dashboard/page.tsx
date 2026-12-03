@@ -76,8 +76,12 @@ export default function DashboardPage() {
   return isTecnico ? <TecnicoHome /> : <OwnerDashboard />
 }
 
+const todayRange = (): DateRange => { const d = format(new Date(), 'yyyy-MM-dd'); return { start: d, end: d, label: 'Hoje' } }
+
 function OwnerDashboard() {
-  const [range, setRangeState] = useState<DateRange>(defaultRange)
+  const { tenant, profileName } = useTenant()
+  // Eletromark (acerto por dia): o Início abre no dia de hoje, não no mês
+  const [range, setRangeState] = useState<DateRange>(() => settlementOf(tenant) === 'dia' ? todayRange() : defaultRange)
   // Escolha do gestor no seletor de período prevalece sobre o padrão
   const pickedRange = useRef(false)
   const setRange = (r: DateRange) => { pickedRange.current = true; setRangeState(r) }
@@ -88,7 +92,6 @@ function OwnerDashboard() {
   const [showFinance, setShowFinance] = useState(false)
   const [showStatus, setShowStatus] = useState(false)
   const [receivables, setReceivables] = useState<any[] | null>(null)
-  const { tenant, profileName } = useTenant()
   const isRodrigues = tenant?.call_form_config?.rodrigues_custom === true
   const router = useRouter()
   const [cardsPending, setCardsPending] = useState<any[]>([])
@@ -96,8 +99,7 @@ function OwnerDashboard() {
   // Eletromark (acerto por dia): o Início abre no dia de hoje, não no mês
   useEffect(() => {
     if (pickedRange.current || settlementOf(tenant) !== 'dia') return
-    const d = format(new Date(), 'yyyy-MM-dd')
-    setRangeState({ start: d, end: d, label: 'Hoje' })
+    setRangeState(prev => prev.label === 'Hoje' ? prev : todayRange())
   }, [tenant])
 
   // Rodrigues: OS pagas no cartão esperando o dono informar o líquido
@@ -117,17 +119,22 @@ function OwnerDashboard() {
     }
   }
 
+  // Só a última busca vale: se o período mudou no meio (mês → hoje), a
+  // resposta atrasada do período antigo é descartada
+  const loadSeq = useRef(0)
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     setLoading(true)
     try {
       const [s, n] = await Promise.all([
         getDashboardStatsRange(range.start, range.end),
         getNotifications(),
       ])
+      if (seq !== loadSeq.current) return
       setStats(s)
       setNotifications(n)
     } catch (e) { console.error(e) }
-    finally { setLoading(false) }
+    finally { if (seq === loadSeq.current) setLoading(false) }
   }, [range])
 
   useEffect(() => { load() }, [load])

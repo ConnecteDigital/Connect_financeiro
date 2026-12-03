@@ -93,7 +93,7 @@ export default function TecnicoHome() {
   const [today, setToday] = useState<any[] | null>(null)
   const [openVisit, setOpenVisit] = useState<any>(null)
   const [now, setNow] = useState(() => Date.now())
-  const { lockOf, visitsOf } = useTecnicoQueue(true)
+  const { lockOf, visitsOf, preApproved } = useTecnicoQueue(true)
   const [weekPending, setWeekPending] = useState<number | null>(null)
   // Bloqueios de agenda do técnico hoje (ex.: "Lava-louças na loja 13h–16h")
   const [todayBlocks, setTodayBlocks] = useState<BlockOnDay[]>([])
@@ -262,7 +262,7 @@ export default function TecnicoHome() {
               const lock = lockOf(c)
               const time = c.scheduled_time ? String(c.scheduled_time).slice(0, 5) : null
               const name = c.client?.name ?? c.contact_name ?? 'Sem identificação'
-              const kind = callKind(c, visitsOf(c.id))
+              const kind = callKind(c, visitsOf(c.id), preApproved)
               const tags = (
                 <>
                   <span className={`ml-1.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold border align-middle ${CALL_KIND_STYLE[kind]}`}>{kind}</span>

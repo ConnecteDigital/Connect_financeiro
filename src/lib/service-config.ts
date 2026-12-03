@@ -130,3 +130,18 @@ export function serviceWithoutAppliance(serviceCategory: string | null | undefin
   if (!head || !sc.startsWith(head)) return sc
   return sc.slice(head.length).replace(/^\s*—\s*/, '').trim()
 }
+
+// Serviços que aparecem pra cada aparelho. A empresa liga em
+// call_form_config.appliance_service_groups = { "Geladeira": "Geladeira/Freezer", ... }
+// e cada tipo de serviço tem o grupo em service_types.category. Serviço sem
+// grupo aparece pra todos os aparelhos.
+export function servicesForAppliance(
+  names: string[], cats: Record<string, string | null>, appliance: string | null | undefined,
+  tenant: { call_form_config?: any } | null | undefined,
+): string[] {
+  const groups = tenant?.call_form_config?.appliance_service_groups
+  if (!groups || !appliance) return names
+  const group = groups[appliance]
+  if (!group) return names
+  return names.filter(n => !cats[n] || cats[n] === group)
+}

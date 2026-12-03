@@ -188,6 +188,8 @@ export default function EstoquePage() {
   const [query, setQuery] = useState('')
   // Gestor: o estoque ou as peças usadas no dia
   const [view, setView] = useState<'estoque' | 'usadas'>('estoque')
+  // Qual estoque aparece: a loja ou o carro de um técnico (sem rolar tudo)
+  const [who, setWho] = useState<string>('loja')
 
   const searchBox = (
     <div className="sticky top-0 z-10 -mx-1 px-1 py-1" style={{ background: 'var(--background, #f5f5f7)' }}>
@@ -283,11 +285,27 @@ export default function EstoquePage() {
         <p className="text-xs text-white/80 mt-0.5">Loja {fmt(stockTotal(storeItems))}{byTechnician.map(({ technician, items: ti }) => ` · ${technician.name} ${fmt(stockTotal(ti))}`).join('')}</p>
       </div>
 
+      {/* Escolhe o estoque: loja ou o carro de cada técnico */}
+      <div className="flex gap-2 overflow-x-auto -mx-1 px-1 pb-1" style={{ scrollbarWidth: 'none' }}>
+        {[{ id: 'loja', name: 'Loja', list: storeItems }, ...byTechnician.map(({ technician, items: ti }) => ({ id: technician.id, name: technician.name, list: ti }))].map(o => {
+          const active = who === o.id
+          const hits = query.trim() ? o.list.filter(i => norm(i.name).includes(norm(query.trim()))).length : null
+          return (
+            <button key={o.id} type="button" onClick={() => setWho(o.id)}
+              className={`flex-shrink-0 text-left rounded-2xl border px-3 py-2 transition ${active ? 'bg-white shadow-sm' : 'bg-white/70 border-zinc-100'}`}
+              style={active ? { borderColor: 'var(--primary)', boxShadow: '0 0 0 1px var(--primary)' } : {}}>
+              <p className="text-sm font-semibold text-zinc-800 whitespace-nowrap">{o.name}</p>
+              <p className="text-[11px] text-zinc-500 whitespace-nowrap">{hits !== null ? `${hits} encontrada${hits !== 1 ? 's' : ''}` : `${o.list.length} peças · ${fmt(stockTotal(o.list))}`}</p>
+            </button>
+          )
+        })}
+      </div>
+
       {searchBox}
 
-      <StockSection title="Estoque da Loja" items={storeItems} auxiliaryId={null} onChanged={reload} query={query} />
-
-      {byTechnician.map(({ technician, items: techItems }) => (
+      {who === 'loja' || !byTechnician.some(b => b.technician.id === who) ? (
+        <StockSection title="Estoque da Loja" items={storeItems} auxiliaryId={null} onChanged={reload} query={query} />
+      ) : byTechnician.filter(b => b.technician.id === who).map(({ technician, items: techItems }) => (
         <StockSection key={technician.id} title={`Estoque — ${technician.name}`} items={techItems} auxiliaryId={technician.id} onChanged={reload} query={query} />
       ))}
 
