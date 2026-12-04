@@ -302,7 +302,6 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
       }
       return fail('Tire a foto do termo de garantia no botão verde "Fotografar termo assinado".')
     }
-    if (!so && pendingFiles.length === 0) return fail('Falta uma foto do serviço feito (o aparelho ou a peça trocada). Toque em "Tirar foto" em "Fotos e arquivos do serviço".')
     return true
   }
 
@@ -599,8 +598,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         )}
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Fotos e arquivos do serviço{strict && !so ? ' *' : ''}</label>
-          {strict && !so && <p className="text-xs text-slate-400 mb-2">Foto do aparelho ou da peça trocada. O termo vai no botão verde acima.</p>}
+          <label className="block text-sm font-medium text-slate-700 mb-1">Fotos e arquivos do serviço <span className="font-normal text-slate-400">(opcional)</span></label>
+          {strict && !so && <p className="text-xs text-slate-400 mb-2">Foto do aparelho ou da peça trocada, se quiser. O termo vai no botão verde acima.</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => cameraRef.current?.click()}
               className="flex items-center gap-2 px-4 py-2.5 bg-orange-50 border border-orange-200 text-orange-600 rounded-xl text-sm font-medium hover:bg-orange-100 transition">

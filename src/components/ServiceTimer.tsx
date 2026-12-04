@@ -45,8 +45,6 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
   const noDefect = tenant?.call_form_config?.reason_sem_defeito === true
   // "Pagou somente a taxa": o técnico diz como o cliente pagou (Rodrigues)
   const askFeePayment = tenant?.call_form_config?.visit_fee_payment_method === true
-  // Fechamento completo (Eletromark): o técnico só encerra com observação e foto
-  const strict = isTecnico && tenant?.call_form_config?.strict_finish === true
   const [feePay, setFeePay] = useState('')
   const [visits, setVisits] = useState<any[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -114,7 +112,6 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
 
   async function handleResolved() {
     if (!resolvedNotes.trim()) { setError('Descreva o que foi resolvido.'); return }
-    if (strict && photos.length === 0) { setError('Tire pelo menos uma foto.'); return }
     setBusy(true); setError('')
     try {
       await finishServiceVisit(callId, 'resolvido', resolvedNotes.trim())
@@ -155,8 +152,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
   const missing = !reasonCfg ? 'Escolha o motivo'
     : reasonCfg.date === 'required' && !newDate ? 'Escolha a nova data'
     : reasonCfg.time && !newTime ? 'Escolha o novo horário'
-    : (reasonCfg.notes || strict) && !notes.trim() ? 'Escreva uma observação'
-    : strict && photos.length === 0 ? 'Tire a foto de como encontrou o aparelho'
+    : reasonCfg.notes && !notes.trim() ? 'Escreva uma observação'
     : askFeePayment && reasonCfg.value === 'pagou_somente_visita' && !feePay ? 'Escolha como o cliente pagou a taxa'
     : ''
   const canConfirmEnd = !missing
@@ -274,7 +270,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
                 placeholder="Ex: regulei o termostato e troquei a borracha da porta, que estava descolada" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1.5">Fotos {strict ? '*' : '(opcional)'}</label>
+              <label className="block text-xs font-medium text-zinc-500 mb-1.5">Fotos (opcional)</label>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => cameraRef.current?.click()}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-orange-50 border border-orange-200 text-orange-600"><Camera className="w-4 h-4" /> Tirar foto</button>
@@ -300,7 +296,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
             <div className="flex gap-3">
               <button onClick={() => { setResolvedOpen(false); setError('') }} disabled={busy}
                 className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-zinc-100 text-zinc-600 hover:bg-zinc-200 transition">Cancelar</button>
-              <button onClick={handleResolved} disabled={busy || !resolvedNotes.trim() || (strict && photos.length === 0)}
+              <button onClick={handleResolved} disabled={busy || !resolvedNotes.trim()}
                 className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-white bg-violet-600 disabled:opacity-50 transition">
                 {busy ? 'Salvando...' : 'Confirmar'}
               </button>
@@ -416,14 +412,14 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
             )}
             <div>
               <label className="block text-xs font-medium text-zinc-500 mb-1.5">
-                Observação {reasonCfg?.notes || strict ? '*' : '(opcional)'}
+                Observação {reasonCfg?.notes ? '*' : '(opcional)'}
               </label>
               <textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)}
                 className="w-full border border-zinc-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none"
                 placeholder="Ex: precisa de compressor 1/4 HP..." />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1.5">Foto de como encontrou o aparelho {strict ? '*' : '(opcional)'}</label>
+              <label className="block text-xs font-medium text-zinc-500 mb-1.5">Foto de como encontrou o aparelho (opcional)</label>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => cameraRef.current?.click()}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-orange-50 border border-orange-200 text-orange-600"><Camera className="w-4 h-4" /> Tirar foto</button>
