@@ -165,7 +165,6 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
     if (usedParts === 'sim' && partsTotal <= 0) return fail('Lance as peças que você usou.')
     if (!hadUber) return fail('Responda se teve Uber.')
     if (hadUber === 'sim' && !(uberCost > 0)) return fail('Informe o valor do Uber.')
-    if (withGuarantee && usedParts === 'sim' && cleanPartsGuarantee(partsGuarantee).length === 0) return fail('Informe a garantia das peças.')
     if (!observations.trim()) return fail('Descreva o serviço que foi feito.')
     if (!so && termoFiles.length === 0) return fail('Tire a foto do termo de garantia.')
     if (!so && pendingFiles.length === 0) return fail('Tire pelo menos uma foto do serviço.')
@@ -421,7 +420,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
 
         {withGuarantee && (
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Garantia das peças {strict && usedParts === 'sim' ? '*' : <span className="font-normal text-slate-400">(opcional)</span>}</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Garantia das peças <span className="font-normal text-slate-400">(opcional)</span></label>
             <p className="text-xs text-slate-400 mb-2">Se alguma peça tem garantia diferente (ex.: compressor, 6 meses), coloque aqui. Sai na OS e no certificado.</p>
             <PartsGuaranteeEditor value={partsGuarantee} onChange={setPartsGuarantee} suggestions={stockLines.map(l => l.item_name)} inputCls={inputCls} />
           </div>
