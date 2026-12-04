@@ -31,6 +31,7 @@ export default function PartsGuaranteeEditor({ value, onChange, suggestions = []
         </div>
       ))}
 
+      {pending.length > 0 && <p className="text-xs font-medium text-amber-700">Toque na peça pra incluir a garantia dela:</p>}
       <div className="flex flex-wrap gap-2">
         {pending.map(s => (
           <button key={s} type="button" onClick={() => onChange([...value, { part: s, period: '90 dias' }])}

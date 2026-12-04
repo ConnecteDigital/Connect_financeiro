@@ -20,7 +20,14 @@ import GuaranteePicker, { guaranteeFromOs, guaranteeFields, type GuaranteeKey } 
 import { PaymentLine, paymentSummaryFields, paymentsFromOs, hasCard, cardGross, osCardGross } from '@/lib/payments'
 
 interface StockLine { stock_item_id: string; item_name: string; quantity: number; unit_value: number; total_value: number }
-interface PendingFile { id: string; file: File; preview?: string }
+// Foto/arquivo do fechamento. Sobe pro armazenamento assim que é escolhido
+// (status 'ok' + path): se o celular recarregar o app ao abrir a câmera, a
+// foto não se perde e volta pra tela.
+interface PendingFile { id: string; file?: File; name: string; preview?: string; path?: string; status: 'enviando' | 'ok' | 'erro' }
+
+const safeFileName = (n: string) => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
+const isImageName = (n: string) => /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(n)
+const draftKey = (id: string) => `finalizar-rascunho:${id}`
 
 const inputCls = 'w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-400'
 
@@ -42,6 +49,13 @@ function YesNo({ label, value, onChange }: { label: string; value: '' | 'sim' | 
       </div>
     </div>
   )
+}
+
+// Selo na miniatura: enviando / enviada / falhou
+function UploadBadge({ status }: { status: PendingFile['status'] }) {
+  if (status === 'ok') return <span className="absolute bottom-1 left-1 text-[10px] font-semibold bg-emerald-600 text-white rounded-full px-1.5 py-0.5">✓ enviada</span>
+  if (status === 'erro') return <span className="absolute bottom-1 left-1 text-[10px] font-semibold bg-red-600 text-white rounded-full px-1.5 py-0.5">falhou</span>
+  return <span className="absolute inset-0 bg-white/60 flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-600" /></span>
 }
 
 export default function FinalizarServicoPage({ params }: { params: Promise<{ id: string }> }) {
@@ -81,6 +95,9 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   const [hadUber, setHadUber] = useState<'' | 'sim' | 'nao'>('')
   const [termoFiles, setTermoFiles] = useState<PendingFile[]>([])
   const termoRef = useRef<HTMLInputElement>(null)
+  const termoGalleryRef = useRef<HTMLInputElement>(null)
+  const draftReady = useRef(false)
+  const startedAt = useRef<number>(0)
 
   const so = call?.service_orders?.[0] ?? null
   // Retorno (garantia): não cobra o serviço, só a peça, se o cliente pagar
@@ -90,6 +107,45 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   useEffect(() => {
     if (!tenantLoading && !isTecnico) router.replace(`/dashboard/chamados/${id}/editar`)
   }, [tenantLoading, isTecnico, id, router])
+
+  // ── Rascunho: o que o técnico já preencheu fica guardado no aparelho até
+  // concluir. Se o app recarregar (ex.: ao abrir a câmera), volta tudo.
+  async function restoreDraft() {
+    let d: any = null
+    try { d = JSON.parse(localStorage.getItem(draftKey(id)) ?? 'null') } catch { d = null }
+    const fresh = !!d && Date.now() - Number(d.startedAt ?? 0) < 3 * 86400_000
+    startedAt.current = fresh ? Number(d.startedAt) : Date.now()
+    if (fresh) {
+      if (typeof d.value === 'number') setValue(d.value)
+      if (Array.isArray(d.stockLines)) setStockLines(d.stockLines)
+      if (typeof d.extraPartsCost === 'number') setExtraPartsCost(d.extraPartsCost)
+      if (typeof d.uberCost === 'number') setUberCost(d.uberCost)
+      if (Array.isArray(d.paymentLines)) setPaymentLines(d.paymentLines)
+      if (typeof d.partsPaid === 'boolean') setPartsPaid(d.partsPaid)
+      if (typeof d.returnTotal === 'number') setReturnTotal(d.returnTotal)
+      if (typeof d.observations === 'string') setObservations(d.observations)
+      if (typeof d.guarantee === 'string') setGuarantee(d.guarantee)
+      if (typeof d.noGuaranteeReason === 'string') setNoGuaranteeReason(d.noGuaranteeReason)
+      if (Array.isArray(d.partsGuarantee)) setPartsGuarantee(d.partsGuarantee)
+      if (d.usedParts) setUsedParts(d.usedParts)
+      if (d.hadUber) setHadUber(d.hadUber)
+    }
+    // Fotos que já subiram neste fechamento (termo: qualquer um deste chamado)
+    try {
+      const storage = createClient().storage.from('chamados-anexos')
+      const { data } = await storage.list(id, { sortBy: { column: 'created_at', order: 'asc' } })
+      const since = startedAt.current - 60_000
+      const toEntry = (n: string): PendingFile => {
+        const url = storage.getPublicUrl(`${id}/${n}`).data.publicUrl
+        return { id: n, name: n.replace(/^\d+_(termo_)?/, ''), path: `${id}/${n}`, status: 'ok', preview: isImageName(n) ? url : undefined }
+      }
+      const names = (data ?? []).map(f => f.name)
+      const termos = names.filter(n => n.includes('_termo_'))
+      const fotos = names.filter(n => !n.includes('_termo_') && Number(n.match(/^(\d{12,14})_/)?.[1] ?? 0) >= since)
+      if (termos.length) setTermoFiles(termos.map(toEntry))
+      if (fresh && fotos.length) setPendingFiles(fotos.map(toEntry))
+    } catch (e) { console.error(e) }
+  }
 
   useEffect(() => {
     getCall(id).then(async c => {
@@ -117,30 +173,67 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         // Correção de um serviço já fechado: as perguntas já vêm respondidas
         setUsedParts(Number(existing.parts_cost ?? 0) > 0 ? 'sim' : 'nao')
         setHadUber(Number(existing.uber_cost ?? 0) > 0 ? 'sim' : 'nao')
+      } else {
+        await restoreDraft()
       }
-    }).catch(console.error).finally(() => setLoading(false))
-  }, [id])
+    }).catch(console.error).finally(() => { draftReady.current = true; setLoading(false) })
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!draftReady.current || so) return
+    try {
+      localStorage.setItem(draftKey(id), JSON.stringify({
+        startedAt: startedAt.current || Date.now(), value, stockLines, extraPartsCost, uberCost, paymentLines, partsPaid,
+        returnTotal, observations, guarantee, noGuaranteeReason, partsGuarantee, usedParts, hadUber,
+      }))
+    } catch { /* sem espaço / modo privado */ }
+  }, [id, so, value, stockLines, extraPartsCost, uberCost, paymentLines, partsPaid, returnTotal, observations, guarantee, noGuaranteeReason, partsGuarantee, usedParts, hadUber])
 
   function addStockLine(item: any, quantity: number) {
     setStockLines(prev => [...prev, {
       stock_item_id: item.id, item_name: item.name, quantity,
       unit_value: Number(item.unit_value), total_value: quantity * Number(item.unit_value),
     }])
+    // Fechamento completo: a peça já entra na garantia (90 dias); o técnico só
+    // muda o prazo se for diferente
+    if (strict) {
+      setPartsGuarantee(prev => prev.some(g => g.part.trim().toLowerCase() === String(item.name).trim().toLowerCase())
+        ? prev : [...prev, { part: item.name, period: '90 dias' }])
+    }
   }
 
-  function addFiles(list: FileList | null) {
-    if (!list) return
-    setPendingFiles(prev => [...prev, ...Array.from(list).map(file => ({
-      id: Date.now().toString() + Math.random(),
-      file,
-      preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined,
-    }))])
+  // Sobe na hora em que escolhe/tira a foto
+  async function uploadEntry(en: PendingFile, termo: boolean, i = 0): Promise<boolean> {
+    if (!en.file) return en.status === 'ok'
+    const set = termo ? setTermoFiles : setPendingFiles
+    set(prev => prev.map(x => x.id === en.id ? { ...x, status: 'enviando' } : x))
+    const path = `${id}/${Date.now() + i}_${termo ? 'termo_' : ''}${safeFileName(en.file.name)}`
+    const { error: upErr } = await createClient().storage.from('chamados-anexos')
+      .upload(path, en.file, { contentType: en.file.type || undefined })
+    if (upErr) console.error(upErr)
+    set(prev => prev.map(x => x.id === en.id ? { ...x, status: upErr ? 'erro' : 'ok', path: upErr ? undefined : path } : x))
+    return !upErr
   }
 
-  function removeFile(fid: string) {
-    setPendingFiles(prev => {
+  function addFiles(list: FileList | null, termo = false) {
+    const files = Array.from(list ?? [])
+    if (files.length === 0) return
+    setError('')
+    const entries: PendingFile[] = files.map((file, i) => ({
+      id: `${Date.now()}_${i}_${Math.random()}`, file, name: file.name, status: 'enviando',
+      preview: file.type.startsWith('image/') || isImageName(file.name) ? URL.createObjectURL(file) : undefined,
+    }))
+    const set = termo ? setTermoFiles : setPendingFiles
+    set(prev => [...prev, ...entries])
+    entries.forEach((en, i) => { uploadEntry(en, termo, i) })
+  }
+
+  function removeFile(fid: string, termo = false) {
+    const set = termo ? setTermoFiles : setPendingFiles
+    set(prev => {
       const f = prev.find(p => p.id === fid)
-      if (f?.preview) URL.revokeObjectURL(f.preview)
+      if (f?.preview?.startsWith('blob:')) URL.revokeObjectURL(f.preview)
+      if (f?.path) createClient().storage.from('chamados-anexos').remove([f.path]).catch(console.error)
       return prev.filter(p => p.id !== fid)
     })
   }
@@ -166,6 +259,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
     if (!hadUber) return fail('Responda se teve Uber.')
     if (hadUber === 'sim' && !(uberCost > 0)) return fail('Informe o valor do Uber.')
     if (!observations.trim()) return fail('Descreva o serviço que foi feito.')
+    if (withGuarantee && usedParts === 'sim' && cleanPartsGuarantee(partsGuarantee).length === 0) return fail('Informe a garantia das peças: toque na peça em "Garantia das peças" e escolha o prazo.')
     if (!so && termoFiles.length === 0) return fail('Tire a foto do termo de garantia.')
     if (!so && pendingFiles.length === 0) return fail('Tire pelo menos uma foto do serviço.')
     return true
@@ -179,7 +273,14 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
     const lines = needsPayment ? paymentLines.filter(l => l.method) : []
     if (needsPayment && lines.length === 0) { setError('Escolha a forma de pagamento.'); return }
     if (!strictOk()) return
+    if ([...termoFiles, ...pendingFiles].some(f => f.status === 'enviando')) { setError('Espere as fotos terminarem de enviar (alguns segundos) e toque de novo.'); return }
     setSaving(true); setError('')
+    // Foto que falhou ao enviar (internet caiu): tenta de novo agora
+    const failed = [...termoFiles.filter(f => f.status === 'erro').map(f => [f, true] as const), ...pendingFiles.filter(f => f.status === 'erro').map(f => [f, false] as const)]
+    if (failed.length > 0) {
+      const ok = await Promise.all(failed.map(([f, termo], i) => uploadEntry(f, termo, i)))
+      if (ok.some(x => !x)) { setError('Não foi possível enviar uma das fotos. Confira a internet e toque em concluir de novo.'); setSaving(false); return }
+    }
     try {
       const category = call.service_category || call.appliance_type || 'Serviço'
       // Cartão fica pendente até o Rodrigues confirmar quanto caiu. Se ele já
@@ -238,17 +339,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         await Promise.all(stockLines.map(l => adjustStockQuantity(l.stock_item_id, -l.quantity)))
       }
 
-      await Promise.all(pendingFiles.map(({ file }) => {
-        const safeName = file.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
-        return supabase.storage.from('chamados-anexos').upload(`${id}/${Date.now()}_${safeName}`, file)
-      }))
-      // Termo de garantia: marcado no nome pra aparecer na galeria do gestor
-      await Promise.all(termoFiles.map(({ file }, i) => {
-        const safeName = file.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
-        return supabase.storage.from('chamados-anexos').upload(`${id}/${Date.now() + i}_termo_${safeName}`, file)
-      }))
-
       await syncOsAutoExpenses(soId)
+      try { localStorage.removeItem(draftKey(id)) } catch { /* ok */ }
       toastSuccess(so ? 'Correção salva!' : 'Serviço concluído!')
       router.push(`/dashboard/chamados/${id}`)
     } catch (e: any) {
@@ -420,7 +512,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
 
         {withGuarantee && (
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Garantia das peças <span className="font-normal text-slate-400">(opcional)</span></label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Garantia das peças {strict && usedParts === 'sim' ? '*' : <span className="font-normal text-slate-400">(opcional)</span>}</label>
             <p className="text-xs text-slate-400 mb-2">Se alguma peça tem garantia diferente (ex.: compressor, 6 meses), coloque aqui. Sai na OS e no certificado.</p>
             <PartsGuaranteeEditor value={partsGuarantee} onChange={setPartsGuarantee} suggestions={stockLines.map(l => l.item_name)} inputCls={inputCls} />
           </div>
@@ -435,19 +527,28 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         {strict && (
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">Foto do termo de garantia {so ? <span className="font-normal text-slate-400">(se quiser trocar)</span> : '*'}</label>
-            <button type="button" onClick={() => termoRef.current?.click()}
-              className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-sm font-semibold">
-              <Camera className="w-4 h-4" /> Fotografar termo assinado
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => termoRef.current?.click()}
+                className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-sm font-semibold">
+                <Camera className="w-4 h-4" /> Fotografar termo assinado
+              </button>
+              <button type="button" onClick={() => termoGalleryRef.current?.click()}
+                className="flex items-center gap-2 px-4 py-2.5 bg-slate-50 border border-slate-200 text-slate-600 rounded-xl text-sm font-medium">
+                <Paperclip className="w-4 h-4" /> Da galeria
+              </button>
+            </div>
             <input ref={termoRef} type="file" accept="image/*" capture="environment" className="hidden"
-              onChange={e => { const f = e.target.files?.[0]; if (f) setTermoFiles(prev => [...prev, { id: `${Date.now()}`, file: f, preview: URL.createObjectURL(f) }]); e.target.value = '' }} />
+              onChange={e => { addFiles(e.target.files, true); e.target.value = '' }} />
+            <input ref={termoGalleryRef} type="file" accept="image/*" multiple className="hidden"
+              onChange={e => { addFiles(e.target.files, true); e.target.value = '' }} />
             {termoFiles.length > 0 && (
               <div className="grid grid-cols-3 gap-2 mt-2">
                 {termoFiles.map(f => (
                   <div key={f.id} className="relative rounded-lg overflow-hidden border-2 border-emerald-300 bg-slate-50">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={f.preview} alt="Termo de garantia" className="w-full h-20 object-cover" />
-                    <button type="button" onClick={() => setTermoFiles(prev => prev.filter(x => x.id !== f.id))}
+                    <UploadBadge status={f.status} />
+                    <button type="button" onClick={() => removeFile(f.id, true)}
                       className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1"><X className="w-3 h-3" /></button>
                   </div>
                 ))}
@@ -478,8 +579,9 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
                 <div key={f.id} className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
                   {f.preview
                     // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={f.preview} alt={f.file.name} className="w-full h-20 object-cover" />
-                    : <p className="h-20 flex items-center justify-center text-xs text-slate-400 px-1 truncate">{f.file.name}</p>}
+                    ? <img src={f.preview} alt={f.name} className="w-full h-20 object-cover" />
+                    : <p className="h-20 flex items-center justify-center text-xs text-slate-400 px-1 truncate">{f.name}</p>}
+                  <UploadBadge status={f.status} />
                   <button type="button" onClick={() => removeFile(f.id)}
                     className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1"><X className="w-3 h-3" /></button>
                 </div>
