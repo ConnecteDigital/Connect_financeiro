@@ -10,6 +10,7 @@ import { ArrowLeft, Lock, Navigation, CalendarClock, Wrench, CheckCircle, Printe
 import { createClient } from '@/lib/supabase/client'
 import PhotoGallery from '@/components/PhotoGallery'
 import ChangeOutcome from '@/components/ChangeOutcome'
+import EditAttendance from '@/components/EditAttendance'
 import OsRefunds from '@/components/OsRefunds'
 import ServiceTimer from '@/components/ServiceTimer'
 import { mapsUrl } from '@/lib/maps'
@@ -34,13 +35,17 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
   const [parts, setParts] = useState<any[]>([])
   // Retorno marcado como "Resolvido": a última visita guarda a descrição
   const [resolved, setResolved] = useState<{ notes: string | null } | null>(null)
+  // Último atendimento encerrado (pra "Editar atendimento" quando não tem OS)
+  const [lastVisit, setLastVisit] = useState<{ outcome: string | null; notes: string | null } | null>(null)
+  // Muda depois de editar o atendimento: recarrega visitas e fotos
+  const [rev, setRev] = useState(0)
   useEffect(() => {
-    if (call.status !== 'retorno') { setResolved(null); return }
     getCallVisits(call.id).then(vs => {
       const last = vs.filter((v: any) => v.finished_at).sort((a: any, b: any) => String(b.finished_at).localeCompare(String(a.finished_at)))[0]
-      setResolved(last?.outcome === 'resolvido' ? { notes: last.notes ?? null } : null)
-    }).catch(() => setResolved(null))
-  }, [call.id, call.status])
+      setLastVisit(last ? { outcome: last.outcome ?? null, notes: last.notes ?? null } : null)
+      setResolved(call.status === 'retorno' && last?.outcome === 'resolvido' ? { notes: last.notes ?? null } : null)
+    }).catch(() => { setResolved(null); setLastVisit(null) })
+  }, [call.id, call.status, rev])
 
   useEffect(() => {
     if (!so?.id) return
@@ -58,7 +63,7 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
         image: /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(f.name),
       }))))
       .catch(() => setFiles([]))
-  }, [call.id, so?.id])
+  }, [call.id, so?.id, rev])
 
   const name = call.client?.name ?? call.contact_name ?? 'Cliente'
   const time = call.scheduled_time ? String(call.scheduled_time).slice(0, 5) : null
@@ -106,7 +111,7 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
     <div className="max-w-2xl mx-auto space-y-4">
       {header}
 
-      <ServiceTimer callId={call.id} status={call.status} onChanged={onChanged} isReturn={!!call.return_of_call_id} />
+      <ServiceTimer key={rev} callId={call.id} status={call.status} onChanged={onChanged} isReturn={!!call.return_of_call_id} />
 
       <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5 space-y-4">
         <div>
@@ -165,6 +170,15 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
           style={{ background: 'var(--primary)' }}>
           <CheckCircle className="w-5 h-5" /> Completar a OS
         </Link>
+      )}
+
+      {/* Editar o atendimento encerrado que não virou OS: descrição, fotos e forma de pagamento da taxa */}
+      {!so && lastVisit && call.status !== 'agendado' && (
+        <EditAttendance callId={call.id} notes={lastVisit.notes}
+          label={lastVisit.outcome === 'resolvido' ? 'O que foi feito no retorno' : 'Observação do atendimento'}
+          feePayment={call.visit_fee_payment ?? null}
+          askFeePayment={call.status === 'pagou_somente_visita' && tenant?.call_form_config?.visit_fee_payment_method === true}
+          onSaved={() => { setRev(r => r + 1); onChanged() }} />
       )}
 
       {/* Mudar o resultado (recusado, orçamento, ou aprovado por engano) enquanto não tem OS */}
