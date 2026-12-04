@@ -3,7 +3,8 @@
 import { cleanPartsGuarantee } from '@/lib/parts-guarantee'
 import MoneyInput from '@/components/MoneyInput'
 import { useEffect, useState, useRef } from 'react'
-import { ArrowLeft, Phone, CheckCircle, XCircle, Clock, Edit, DollarSign, User, FileText, Wrench, Paperclip, Upload, Trash2, Download, Printer, ClipboardList, Navigation, Copy, Check, MoreVertical, CalendarClock, Wallet, RotateCcw } from 'lucide-react'
+import Portal from '@/components/Portal'
+import { ArrowLeft, Phone, CheckCircle, XCircle, Clock, Edit, DollarSign, User, FileText, Wrench, Paperclip, Upload, Trash2, Download, Printer, ClipboardList, Navigation, Copy, Check, MoreVertical, CalendarClock, Wallet, RotateCcw, Film, Image as ImageIcon, X } from 'lucide-react'
 import Link from 'next/link'
 import { use } from 'react'
 import { useRouter } from 'next/navigation'
@@ -109,6 +110,10 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
   const [confirmingCard, setConfirmingCard] = useState(false)
   const [cardError, setCardError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const kindOf = (name: string): 'video' | 'foto' | 'arquivo' =>
+    /\.(mp4|mov|m4v|webm|3gp|avi|mkv)$/i.test(name) ? 'video' : /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(name) ? 'foto' : 'arquivo'
+  const attachmentUrl = (name: string) => createClient().storage.from('chamados-anexos').getPublicUrl(`${id}/${name}`).data.publicUrl
   const queue = useTecnicoQueue(isTecnico)
 
   async function copyAddress(text: string) {
@@ -147,19 +152,27 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
     } catch { /* bucket pode não existir ainda */ }
   }
 
+  // Anexos: fotos, vídeos e documentos (vários de uma vez)
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
+    const files = Array.from(e.target.files ?? [])
+    if (files.length === 0) return
     setUploading(true)
+    setAttachError('')
     try {
       const supabase = createClient()
-      const safeName = file.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
-      const path = `${id}/${Date.now()}_${safeName}`
-      const { error } = await supabase.storage.from('chamados-anexos').upload(path, file)
-      if (error) throw error
+      for (const file of files) {
+        const safeName = file.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
+        const path = `${id}/${Date.now()}_${safeName}`
+        const { error } = await supabase.storage.from('chamados-anexos').upload(path, file, { contentType: file.type || undefined })
+        if (error) {
+          if (/maximum allowed size|too large|413/i.test(error.message ?? '')) throw new Error(`"${file.name}" é grande demais. Grave um vídeo mais curto (até uns 50 MB).`)
+          throw error
+        }
+      }
       await loadAttachments()
     } catch (err: any) {
-      setAttachError('Erro ao fazer upload: ' + (err.message ?? 'Tente novamente'))
+      await loadAttachments()
+      setAttachError('Erro ao enviar: ' + (err.message ?? 'Tente novamente'))
     } finally {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -870,8 +883,8 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
             <Upload className="w-3.5 h-3.5" />
             {uploading ? 'Enviando...' : 'Anexar arquivo'}
           </button>
-          <input ref={fileInputRef} type="file" className="hidden" onChange={handleUpload}
-            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" />
+          <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleUpload}
+            accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx" />
         </div>
 
         {attachError && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-4 py-2.5">{attachError}</div>}
@@ -880,7 +893,7 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
           <div className="border-2 border-dashed border-slate-200 rounded-lg p-8 text-center">
             <Paperclip className="w-6 h-6 text-slate-300 mx-auto mb-2" />
             <p className="text-slate-400 text-sm">Nenhum documento anexado</p>
-            <p className="text-slate-300 text-xs mt-1">Clique em "Anexar arquivo" para adicionar nota fiscal ou outros documentos</p>
+            <p className="text-slate-300 text-xs mt-1">Clique em "Anexar arquivo" para adicionar fotos, vídeos, nota fiscal ou outros documentos</p>
           </div>
         ) : (
           <div className="space-y-2">
@@ -889,13 +902,16 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
               const sizeKb = file.metadata?.size ? Math.round(file.metadata.size / 1024) : null
               return (
                 <div key={file.name} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg hover:bg-slate-100 transition">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <FileText className="w-4 h-4 text-blue-500 flex-shrink-0" />
+                  <button type="button" onClick={() => kindOf(file.name) === 'arquivo' ? getDownloadUrl(file.name) : setPreview(file.name)}
+                    className="flex items-center gap-3 min-w-0 text-left">
+                    {kindOf(file.name) === 'video' ? <Film className="w-4 h-4 text-violet-500 flex-shrink-0" />
+                      : kindOf(file.name) === 'foto' ? <ImageIcon className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                      : <FileText className="w-4 h-4 text-blue-500 flex-shrink-0" />}
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-700 truncate">{displayName}</p>
-                      {sizeKb && <p className="text-xs text-slate-400">{sizeKb} KB</p>}
+                      {sizeKb && <p className="text-xs text-slate-400">{sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`}</p>}
                     </div>
-                  </div>
+                  </button>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <button onClick={() => getDownloadUrl(file.name)}
                       className="p-1.5 text-blue-500 hover:bg-blue-50 rounded-lg transition" title="Baixar">
@@ -912,6 +928,27 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
           </div>
         )}
       </div>
+
+      {preview && (
+        <Portal>
+          <div className="fixed inset-0 z-[100] bg-black/95 flex flex-col" onClick={() => setPreview(null)}>
+            <div className="flex justify-end px-3" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)' }}>
+              <button type="button" aria-label="Fechar" onClick={() => setPreview(null)} className="p-2 text-white"><X className="w-6 h-6" /></button>
+            </div>
+            <div className="flex-1 flex items-center justify-center p-3 min-h-0" onClick={e => e.stopPropagation()}>
+              {kindOf(preview) === 'video'
+                ? <video src={attachmentUrl(preview)} controls autoPlay playsInline className="max-w-full max-h-full" />
+                // eslint-disable-next-line @next/next/no-img-element
+                : <img src={attachmentUrl(preview)} alt="" className="max-w-full max-h-full object-contain" />}
+            </div>
+            <div className="flex justify-center pb-4" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)' }} onClick={e => e.stopPropagation()}>
+              <button type="button" onClick={() => getDownloadUrl(preview)} className="flex items-center gap-2 text-white/80 text-sm font-semibold px-4 py-2 rounded-xl bg-white/10">
+                <Download className="w-4 h-4" /> Baixar
+              </button>
+            </div>
+          </div>
+        </Portal>
+      )}
     </div>
   )
 }
