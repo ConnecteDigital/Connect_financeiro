@@ -3,7 +3,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { Users, Plus, Trash2, Save, Settings, Loader2, Wrench, UserCog, Power, Globe, X, Check, ToggleLeft, ToggleRight, Star, Palette, Upload } from 'lucide-react'
 import { getTeams, createTeam, deleteTeam } from '@/lib/db/teams'
-import { getAllServiceTypes, createServiceType, toggleServiceType, deleteServiceType } from '@/lib/db/service-types'
+import { getAllServiceTypes, createServiceType, toggleServiceType, deleteServiceType, setServiceTypeCategory } from '@/lib/db/service-types'
+import { serviceApplianceOptions, matchApplianceOption } from '@/lib/service-config'
 import { getAuxiliaries, createAuxiliary, updateAuxiliary, deleteAuxiliary } from '@/lib/db/auxiliaries'
 import { createClient } from '@/lib/supabase/client'
 import { useTenant } from '@/lib/tenant-context'
@@ -11,6 +12,7 @@ import RodriguesCommissionSettings from '@/components/RodriguesCommissionSetting
 import ChannelSettings from '@/components/ChannelSettings'
 import { isLojaMode } from '@/lib/loja'
 import LojaCatalogSettings from '@/components/LojaCatalogSettings'
+import ServiceTypesByAppliance from '@/components/ServiceTypesByAppliance'
 import AccountAccessCard from '@/components/AccountAccessCard'
 import DocumentSignatureSettings from '@/components/DocumentSignatureSettings'
 
@@ -67,6 +69,7 @@ function AddAuxForm({ type, savingAux, onAdd }: {
 
 export default function ConfiguracoesPage() {
   const { tenant, updateTenant } = useTenant()
+  const applianceOptions = serviceApplianceOptions(tenant)
   const [loading, setLoading] = useState(true)
 
   // Commissions
@@ -364,6 +367,11 @@ export default function ConfiguracoesPage() {
     setServiceTypes(s => s.map(x => x.id === id ? updated : x))
   }
 
+  async function handleServiceTypeAppliance(id: string, category: string) {
+    const updated = await setServiceTypeCategory(id, category || null)
+    setServiceTypes(s => s.map(x => x.id === id ? updated : x))
+  }
+
   async function handleDeleteServiceType(id: string) {
     if (!confirm('Remover este tipo de serviço?')) return
     await deleteServiceType(id)
@@ -494,6 +502,11 @@ export default function ConfiguracoesPage() {
           <Wrench className="w-5 h-5" style={{ color: 'var(--primary)' }} />
           <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Tipos de Serviço</h2>
         </div>
+        {applianceOptions ? (
+          <ServiceTypesByAppliance
+            serviceTypes={serviceTypes} options={applianceOptions}
+            onToggle={handleToggleServiceType} onDelete={handleDeleteServiceType} onMove={handleServiceTypeAppliance} />
+        ) : (
         <div className="space-y-2">
           {serviceTypes.length === 0 && (
             <p className="text-sm text-center py-4" style={{ color: 'var(--text-tertiary)' }}>Nenhum tipo de serviço cadastrado</p>
@@ -519,15 +532,24 @@ export default function ConfiguracoesPage() {
             </div>
           ))}
         </div>
+        )}
         <div className="flex gap-2 flex-wrap sm:flex-nowrap">
           <input type="text" value={newServiceType} onChange={e => setNewServiceType(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleAddServiceType()}
             placeholder="Nome do tipo de serviço..."
             className="input-field py-2.5 text-sm flex-1 min-w-[180px]" />
-          <input type="text" value={newServiceCategory} onChange={e => setNewServiceCategory(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && handleAddServiceType()}
-            placeholder="Categoria (opcional)"
-            className="input-field py-2.5 text-sm w-44" />
+          {applianceOptions ? (
+            <select value={newServiceCategory} onChange={e => setNewServiceCategory(e.target.value)}
+              aria-label="Aparelho do serviço" className="input-field py-2.5 text-sm w-48">
+              <option value="">Todos os aparelhos</option>
+              {applianceOptions.map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+          ) : (
+            <input type="text" value={newServiceCategory} onChange={e => setNewServiceCategory(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && handleAddServiceType()}
+              placeholder="Categoria (opcional)"
+              className="input-field py-2.5 text-sm w-44" />
+          )}
           <button onClick={handleAddServiceType} disabled={savingServiceType || !newServiceType.trim()}
             className="btn-primary text-sm px-4 py-2.5">
             {savingServiceType ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}

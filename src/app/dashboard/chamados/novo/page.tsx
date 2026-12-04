@@ -1294,7 +1294,7 @@ export default function NovoChamadoPage() {
         {isRodrigues ? (
           <RodriguesApplianceSection
             appliance={applianceType}
-            onApplianceChange={a => setRodriguesSelection(a, a ? rodService : '')}
+            onApplianceChange={a => setRodriguesSelection(a, a && servicesForAppliance(categoryNames, serviceCats, a, tenant).includes(rodService) ? rodService : '')}
             brand={deviceBrand} setBrand={setDeviceBrand}
             brandOther={deviceBrandOther} setBrandOther={setDeviceBrandOther}
             model={deviceModel} setModel={setDeviceModel}

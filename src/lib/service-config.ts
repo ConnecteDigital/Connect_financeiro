@@ -131,17 +131,51 @@ export function serviceWithoutAppliance(serviceCategory: string | null | undefin
   return sc.slice(head.length).replace(/^\s*—\s*/, '').trim()
 }
 
-// Serviços que aparecem pra cada aparelho. A empresa liga em
-// call_form_config.appliance_service_groups = { "Geladeira": "Geladeira/Freezer", ... }
-// e cada tipo de serviço tem o grupo em service_types.category. Serviço sem
-// grupo aparece pra todos os aparelhos.
+const normName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+
+// Aparelhos (ou grupos de aparelhos) que a empresa usa pra separar os tipos
+// de serviço em Configurações. null = empresa que não trabalha por aparelho.
+//  • Com call_form_config.appliance_service_groups (Eletromark): os grupos
+//  • Rodrigues (rodrigues_custom): a lista de aparelhos
+export function serviceApplianceOptions(tenant: { call_form_config?: any } | null | undefined): string[] | null {
+  const cfg = tenant?.call_form_config
+  const groups = cfg?.appliance_service_groups
+  if (groups && typeof groups === 'object') return [...new Set(Object.values(groups).map(String))]
+  if (cfg?.rodrigues_custom === true) return applianceTypesFor(tenant)
+  return null
+}
+
+// Acha a opção de aparelho que corresponde à categoria salva (sem ligar pra
+// maiúscula/acento: "MÁQUINA DE LAVAR" = "Máquina de Lavar").
+export function matchApplianceOption(category: string | null | undefined, options: string[]): string | null {
+  if (!category) return null
+  const c = normName(category)
+  return options.find(o => normName(o) === c) ?? null
+}
+
+// Serviços que aparecem pra cada aparelho. Cada tipo de serviço tem o
+// aparelho (ou grupo) em service_types.category; serviço sem aparelho
+// aparece pra todos.
+//  • Com call_form_config.appliance_service_groups = { "Geladeira": "Geladeira/Freezer", ... }
+//    o aparelho escolhido vira o grupo.
+//  • Sem grupos, a categoria é o próprio aparelho. Categoria que não é nome
+//    de aparelho não filtra (aparece sempre).
 export function servicesForAppliance(
   names: string[], cats: Record<string, string | null>, appliance: string | null | undefined,
   tenant: { call_form_config?: any } | null | undefined,
 ): string[] {
+  if (!appliance) return names
   const groups = tenant?.call_form_config?.appliance_service_groups
-  if (!groups || !appliance) return names
-  const group = groups[appliance]
-  if (!group) return names
-  return names.filter(n => !cats[n] || cats[n] === group)
+  if (groups) {
+    const group = groups[appliance]
+    if (!group) return names
+    return names.filter(n => !cats[n] || cats[n] === group)
+  }
+  const options = serviceApplianceOptions(tenant)
+  if (!options) return names
+  const a = normName(appliance)
+  return names.filter(n => {
+    const opt = matchApplianceOption(cats[n], options)
+    return !opt || normName(opt) === a
+  })
 }

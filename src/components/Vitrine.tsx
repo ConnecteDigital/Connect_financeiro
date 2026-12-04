@@ -114,14 +114,16 @@ function useVitrine(slug: string, itemId?: string) {
   return d
 }
 
+// O body do app é overflow:hidden (pra parecer app nativo), então a vitrine
+// rola dentro da própria caixa, do tamanho da tela.
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen bg-zinc-50 text-zinc-900">{children}</div>
+  return <div className="fixed inset-0 overflow-y-auto overscroll-contain bg-zinc-50 text-zinc-900">{children}</div>
 }
 
 function NotFound({ text }: { text: string }) {
   return (
     <Shell>
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
+      <div className="min-h-full flex flex-col items-center justify-center p-6 text-center">
         <PackageX className="w-10 h-10 text-zinc-300 mb-3" />
         <p className="text-zinc-600">{text}</p>
       </div>
@@ -129,7 +131,7 @@ function NotFound({ text }: { text: string }) {
   )
 }
 
-const Loading = () => <Shell><div className="min-h-screen flex items-center justify-center"><Loader2 className="w-6 h-6 animate-spin text-zinc-400" /></div></Shell>
+const Loading = () => <Shell><div className="min-h-full flex items-center justify-center"><Loader2 className="w-6 h-6 animate-spin text-zinc-400" /></div></Shell>
 
 // Todos os equipamentos disponíveis
 export function VitrineList({ slug }: { slug: string }) {

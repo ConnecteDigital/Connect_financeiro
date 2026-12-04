@@ -72,6 +72,18 @@ export async function toggleServiceType(id: string, active: boolean) {
   return data
 }
 
+export async function setServiceTypeCategory(id: string, category: string | null) {
+  const supabase = createClient()
+  const { data, error } = await supabase
+    .from('service_types')
+    .update({ category })
+    .eq('id', id)
+    .select()
+    .single()
+  if (error) throw error
+  return data
+}
+
 export async function deleteServiceType(id: string) {
   const supabase = createClient()
   const { error } = await supabase.from('service_types').delete().eq('id', id)
