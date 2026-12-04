@@ -45,6 +45,8 @@ export interface Tenant {
     appliance_service_groups?: Record<string, string>  // aparelho → grupo de serviços (service_types.category)
     uber_reimburse?: boolean  // Uber da OS é pago pelo técnico e volta pra ele no acerto (Eletromark) — banco (v45)
     visit_fee_commission?: boolean  // técnico ganha comissão sobre a taxa de visita (Eletromark) — lançado pelo banco (v44)
+    /** Rodrigues: técnico troca o próprio nome e e-mail em Ajustes */
+    account_self_edit?: boolean
     appliance_types?: string[]                           // aparelhos do chamado (padrão = lista completa)
   } | null
 }
