@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Loader2, MessageCircle, ArrowLeft, PackageX, Play } from 'lucide-react'
+import { Loader2, MessageCircle, ArrowLeft, PackageX, Play, X } from 'lucide-react'
+import Portal from '@/components/Portal'
 import { getVitrine, vitrineMediaUrl, type VitrineData, type VitrineItem } from '@/lib/db/vitrine'
 import { docHeaderOf } from '@/lib/rodrigues-doc'
 
@@ -24,28 +25,67 @@ function waLink(d: VitrineData, item?: VitrineItem) {
   return `https://wa.me/${n}?text=${encodeURIComponent(text)}`
 }
 
-// Fotos e vídeos lado a lado (arrasta pro lado)
+// Tela cheia: toca na foto e vê grande, arrastando pro lado
+function Viewer({ item, start, onClose }: { item: VitrineItem; start: number; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [idx, setIdx] = useState(start)
+  useEffect(() => {
+    const el = ref.current
+    if (el) el.scrollLeft = start * el.clientWidth
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = prev }
+  }, [start])
+  return (
+    <Portal>
+      <div className="fixed inset-0 z-[100] bg-black flex flex-col">
+        <div className="flex items-center justify-between px-4 py-3 text-white" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}>
+          <span className="text-sm font-semibold">{idx + 1} / {item.media.length}</span>
+          <button type="button" aria-label="Fechar" onClick={onClose} className="p-2 -mr-2"><X className="w-6 h-6" /></button>
+        </div>
+        <div ref={ref} onScroll={e => { const el = e.currentTarget; setIdx(Math.round(el.scrollLeft / Math.max(el.clientWidth, 1))) }}
+          className="flex-1 flex overflow-x-auto snap-x snap-mandatory" style={{ scrollbarWidth: 'none' }}>
+          {item.media.map(m => (
+            <div key={m.path} className="w-full h-full flex-shrink-0 snap-center flex items-center justify-center">
+              {m.video
+                ? <video src={vitrineMediaUrl(m.path)} controls playsInline className="max-w-full max-h-full" />
+                // eslint-disable-next-line @next/next/no-img-element
+                : <img src={vitrineMediaUrl(m.path)} alt={item.name} className="max-w-full max-h-full object-contain" />}
+            </div>
+          ))}
+        </div>
+        <p className="text-center text-white/60 text-xs py-3" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)' }}>{item.media.length > 1 ? 'Arraste pro lado pra ver as outras' : item.name}</p>
+      </div>
+    </Portal>
+  )
+}
+
+// Fotos e vídeos lado a lado (arrasta pro lado); tocar abre em tela cheia
 function Gallery({ item, big = false }: { item: VitrineItem; big?: boolean }) {
+  const [open, setOpen] = useState<number | null>(null)
   if (item.media.length === 0) {
     return <div className={`${big ? 'aspect-[4/3]' : 'aspect-[4/3]'} bg-zinc-100 flex items-center justify-center text-zinc-300`}><PackageX className="w-10 h-10" /></div>
   }
   return (
+    <>
     <div className="flex overflow-x-auto snap-x snap-mandatory" style={{ scrollbarWidth: 'none' }}>
       {item.media.map((m, i) => (
-        <div key={m.path} className="relative w-full flex-shrink-0 snap-center aspect-[4/3] bg-black">
+        <div key={m.path} onClick={() => setOpen(i)} role="button" aria-label="Ver em tela cheia" className="relative w-full flex-shrink-0 snap-center aspect-[4/3] bg-black cursor-zoom-in">
           {m.video ? (
-            <video src={vitrineMediaUrl(m.path)} controls={big} muted playsInline preload="metadata" className="w-full h-full object-contain" />
+            <video src={vitrineMediaUrl(m.path)} muted playsInline preload="metadata" className="w-full h-full object-contain pointer-events-none" />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={vitrineMediaUrl(m.path)} alt={item.name} loading={i === 0 ? 'eager' : 'lazy'} className="w-full h-full object-cover" />
           )}
-          {m.video && !big && <span className="absolute inset-0 flex items-center justify-center"><span className="bg-black/50 rounded-full p-3"><Play className="w-6 h-6 text-white" /></span></span>}
+          {m.video && <span className="absolute inset-0 flex items-center justify-center"><span className="bg-black/50 rounded-full p-3"><Play className="w-6 h-6 text-white" /></span></span>}
           {item.media.length > 1 && (
             <span className="absolute bottom-2 right-2 text-[11px] font-semibold text-white bg-black/55 rounded-full px-2 py-0.5">{i + 1}/{item.media.length}</span>
           )}
         </div>
       ))}
     </div>
+    {open !== null && <Viewer item={item} start={open} onClose={() => setOpen(null)} />}
+    </>
   )
 }
 
@@ -105,7 +145,7 @@ export function VitrineList({ slug }: { slug: string }) {
           <p className="text-center text-zinc-500 py-16">Nenhum produto disponível no momento.</p>
         ) : d.items.map(i => (
           <article key={i.id} className="bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-hidden">
-            <Link href={`/vitrine/${slug}/${i.id}`}><Gallery item={i} /></Link>
+            <Gallery item={i} />
             <div className="p-4">
               <Link href={`/vitrine/${slug}/${i.id}`}>
                 <h2 className="font-bold text-zinc-900 text-lg leading-tight">{i.name}</h2>

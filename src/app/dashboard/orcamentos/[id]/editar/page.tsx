@@ -1,5 +1,6 @@
 'use client'
 
+import { quoteRodriguesStyle, isLojaMode } from '@/lib/loja'
 import MoneyInput from '@/components/MoneyInput'
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
@@ -48,7 +49,7 @@ export default function EditarOrcamentoPage() {
   // Rodrigues: orçamento só com o valor total (lista o que vai ser feito, sem preço por item)
   const [totalOnly, setTotalOnly] = useState(false)
   const [totalValue, setTotalValue] = useState(0)
-  const isRodrigues = tenant?.call_form_config?.rodrigues_custom === true
+  const isRodrigues = quoteRodriguesStyle(tenant)
   const [details, setDetails] = useState<QuoteDetails>({})
 
   const onlyTotal = isRodrigues && totalOnly
@@ -168,7 +169,7 @@ export default function EditarOrcamentoPage() {
           <div>
             <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Telefone</label>
             <input type="text" value={clientPhone} onChange={e => setClientPhone(e.target.value)}
-              className="input-field py-2.5 text-sm" placeholder="(51) 9 9999-9999" />
+              className="input-field py-2.5 text-sm" placeholder={quoteRodriguesStyle(tenant) ? "(31) 9 9999-9999" : "(51) 9 9999-9999"} />
           </div>
           <div>
             <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>CPF / CNPJ</label>
@@ -183,9 +184,9 @@ export default function EditarOrcamentoPage() {
           <div>
             <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Cidade</label>
             <input type="text" value={clientCity} onChange={e => setClientCity(e.target.value)}
-              className="input-field py-2.5 text-sm" placeholder="Porto Alegre" />
+              className="input-field py-2.5 text-sm" placeholder={quoteRodriguesStyle(tenant) ? "Belo Horizonte" : "Porto Alegre"} />
           </div>
-          {tenant?.call_form_config?.rodrigues_custom !== true && <div>
+          {!quoteRodriguesStyle(tenant) && <div>
             <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Origem</label>
             <select value={origin} onChange={e => setOrigin(e.target.value)} className="input-field py-2.5 text-sm">
               <option value="">Selecionar...</option>

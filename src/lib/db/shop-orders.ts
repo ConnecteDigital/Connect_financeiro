@@ -331,7 +331,13 @@ export async function deleteSale(order: ShopOrder) {
 }
 
 // Catálogo de serviços
-export interface CatalogService { id: string; name: string; details: string | null; unit: string | null; unit_price: number }
+// appliance: aparelho do serviço (null = vale pra todos) — migration_v52
+export interface CatalogService { id: string; name: string; details: string | null; unit: string | null; unit_price: number; appliance?: string | null }
+
+const normAppliance = (s: string | null | undefined) => (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+// Serviço serve pra esse aparelho? (sem aparelho = serve pra todos)
+export const catalogFits = (c: CatalogService, appliance: string | null | undefined) =>
+  !c.appliance || !appliance || normAppliance(c.appliance) === normAppliance(appliance)
 
 export async function getCatalog(): Promise<CatalogService[]> {
   const { data, error } = await createClient().from('shop_catalog').select('*').order('name')
@@ -339,9 +345,18 @@ export async function getCatalog(): Promise<CatalogService[]> {
   return (data ?? []).map((c: any) => ({ ...c, unit_price: Number(c.unit_price || 0) }))
 }
 
-export async function addToCatalog(line: OrderLine) {
+export async function addToCatalog(line: OrderLine, appliance?: string | null) {
   const tenant_id = await getMyTenantId()
-  await createClient().from('shop_catalog').insert({ tenant_id, name: line.description, details: line.details || null, unit: line.unit || null, unit_price: line.unit_price })
+  const { error } = await createClient().from('shop_catalog').insert({
+    tenant_id, name: line.description, details: line.details || null, unit: line.unit || null, unit_price: line.unit_price,
+    ...(appliance ? { appliance } : {}),
+  })
+  if (error) throw error
+}
+
+export async function updateCatalog(id: string, values: Partial<Pick<CatalogService, 'name' | 'unit_price' | 'appliance' | 'unit' | 'details'>>) {
+  const { error } = await createClient().from('shop_catalog').update(values).eq('id', id)
+  if (error) throw error
 }
 
 export async function removeFromCatalog(id: string) {

@@ -7,7 +7,7 @@ import { useTenant } from '@/lib/tenant-context'
 import { getLojaItems, getLojaSummary, type LojaItem, type LojaSummary } from '@/lib/db/loja'
 import { periodOf, ptDate, type PeriodMode } from '@/lib/period'
 import PeriodNav from '@/components/PeriodNav'
-import { ReceiveModal } from '@/components/LojaModals'
+import { ReceiveModal, ExpenseQuickModal } from '@/components/LojaModals'
 import { toastSuccess } from '@/components/Toast'
 import { greeting } from '@/lib/greeting'
 import { getShopOrders, orderNumber, isSale, ALL_ORDER_STATUSES, CLOSED_STATUSES, type ShopOrder } from '@/lib/db/shop-orders'
@@ -24,7 +24,7 @@ export default function LojaHome() {
   const period = periodOf(mode, offset)
   const [sum, setSum] = useState<LojaSummary | null>(null)
   const [items, setItems] = useState<LojaItem[]>([])
-  const [modal, setModal] = useState<'receive' | null>(null)
+  const [modal, setModal] = useState<'receive' | 'expense' | null>(null)
   const [orders, setOrders] = useState<ShopOrder[]>([])
 
   const load = useCallback(() => {
@@ -65,11 +65,11 @@ export default function LojaHome() {
           <p className="text-sm font-bold mt-1.5 leading-tight">Chegou</p>
           <p className="text-[11px] opacity-90">mercadoria nova</p>
         </button>
-        <Link href="/dashboard/financeiro" className="rounded-2xl bg-zinc-800 text-white p-3 text-left shadow-sm active:scale-[0.98] transition">
+        <button type="button" onClick={() => setModal('expense')} className="rounded-2xl bg-zinc-800 text-white p-3 text-left shadow-sm active:scale-[0.98] transition">
           <TrendingDown className="w-5 h-5" />
           <p className="text-sm font-bold mt-1.5 leading-tight">Gastei</p>
-          <p className="text-[11px] opacity-90">lançar saída</p>
-        </Link>
+          <p className="text-[11px] opacity-90">lançar gasto</p>
+        </button>
       </div>
 
       {/* Pedidos em aberto */}
@@ -180,6 +180,7 @@ export default function LojaHome() {
         )}
       </div>
 
+      {modal === 'expense' && <ExpenseQuickModal onClose={() => setModal(null)} onSaved={() => { setModal(null); toastSuccess('Gasto lançado!'); load() }} />}
       {modal === 'receive' && <ReceiveModal items={items} onClose={() => setModal(null)} onSaved={() => { setModal(null); toastSuccess('Estoque atualizado!'); load() }} />}
     </div>
   )

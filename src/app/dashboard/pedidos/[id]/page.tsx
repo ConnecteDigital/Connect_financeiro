@@ -41,6 +41,7 @@ export default function PedidoPage({ params }: { params: Promise<{ id: string }>
   const [busy, setBusy] = useState(false)
   const cameraRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const internalRef = useRef<HTMLInputElement>(null)
 
   const load = useCallback(() => getShopOrder(id).then(setOrder).catch(() => setOrder(null)), [id])
   useEffect(() => { load() }, [load])
@@ -52,18 +53,20 @@ export default function PedidoPage({ params }: { params: Promise<{ id: string }>
       name: f.name.replace(/^\d+_/, ''),
       url: storage.getPublicUrl(`pedido-${id}/${f.name}`).data.publicUrl,
       image: /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(f.name),
+      // Foto interna: só a empresa vê, não entra no documento do cliente
+      internal: f.name.includes('_interno_'),
     })))
   }, [id])
   useEffect(() => { loadFiles().catch(() => {}) }, [loadFiles])
 
-  async function upload(list: FileList | null) {
+  async function upload(list: FileList | null, internal = false) {
     if (!list?.length) return
     setUploading(true)
     try {
       const storage = createClient().storage.from(BUCKET)
       for (const file of Array.from(list)) {
         const safe = file.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
-        const { error } = await storage.upload(`pedido-${id}/${Date.now()}_${safe}`, file)
+        const { error } = await storage.upload(`pedido-${id}/${Date.now()}_${internal ? 'interno_' : ''}${safe}`, file)
         if (error) throw error
       }
       toastSuccess('Foto anexada!')
@@ -75,7 +78,7 @@ export default function PedidoPage({ params }: { params: Promise<{ id: string }>
   // Fotos já baixadas (pra entrar no PDF), só quando for gerar documento
   async function openDocument(kind?: 'orcamento' | 'os' | 'laudo') {
     setDocKind(kind)
-    const imgs = files.filter(f => f.image).slice(0, 6)
+    const imgs = files.filter(f => f.image && !f.internal).slice(0, 6)
     const data = await Promise.all(imgs.map(async f => {
       try {
         const blob = await (await fetch(f.url)).blob()
@@ -359,11 +362,18 @@ export default function PedidoPage({ params }: { params: Promise<{ id: string }>
             className="flex items-center gap-2 px-4 py-2.5 bg-zinc-50 border border-zinc-200 text-zinc-600 rounded-xl text-sm font-medium">
             <Paperclip className="w-4 h-4" /> Anexar da galeria
           </button>
+          <button type="button" onClick={() => internalRef.current?.click()} disabled={uploading}
+            className="flex items-center gap-2 px-4 py-2.5 bg-zinc-800 text-white rounded-xl text-sm font-medium">
+            <Camera className="w-4 h-4" /> 🔒 Foto interna
+          </button>
           <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { upload(e.target.files); e.target.value = '' }} />
           <input ref={fileRef} type="file" multiple className="hidden" onChange={e => { upload(e.target.files); e.target.value = '' }} />
+          <input ref={internalRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { upload(e.target.files, true); e.target.value = '' }} />
         </div>
+        <p className="text-[11px] text-zinc-400">"Foto interna" fica só pra empresa: não sai no orçamento, OS ou recibo do cliente.</p>
       </div>
-      <PhotoGallery files={files} title="Fotos do pedido" />
+      <PhotoGallery files={files.filter(f => !f.internal)} title="Fotos do pedido" />
+      {files.some(f => f.internal) && <PhotoGallery files={files.filter(f => f.internal)} title="🔒 Fotos internas (só a empresa)" />}
 
       {/* Gerar documento fixo embaixo */}
       <div className="fixed left-0 right-0 z-30 px-4 lg:left-64" style={{ bottom: 'calc(var(--bottom-nav-height, 0px) + var(--safe-bottom, 0px) + 12px)' }}>

@@ -4,7 +4,7 @@ import { createClient as createSupabase } from '@supabase/supabase-js'
 // fotos e preço de venda. Os dados vêm da função vitrine() do banco
 // (migration_v50), que só devolve o que pode aparecer pro cliente — nada de
 // custo, só item com quantidade > 0 e só se a empresa ligou a vitrine.
-export interface VitrineMedia { path: string; video: boolean }
+export interface VitrineMedia { path: string; video: boolean; internal?: boolean }
 export interface VitrineItem {
   id: string
   kind: 'maquina' | 'peca'
@@ -43,7 +43,8 @@ export async function getVitrine(slug: string, itemId?: string | null): Promise<
       ...i,
       sale_value: Number(i.sale_value || 0),
       quantity: Number(i.quantity || 0),
-      media: Array.isArray(i.media) ? i.media : [],
+      // Foto interna (só a empresa) nunca vai pro cliente
+      media: (Array.isArray(i.media) ? i.media : []).filter((m: any) => !m?.internal),
     })),
   }
 }

@@ -4,7 +4,7 @@ import Portal from '@/components/Portal'
 import { useEffect, useRef, useState } from 'react'
 import { X, ChevronLeft, ChevronRight, FileText, Paperclip } from 'lucide-react'
 
-export interface GalleryFile { name: string; url: string; image: boolean }
+export interface GalleryFile { name: string; url: string; image: boolean; internal?: boolean }
 
 // Miniaturas + visualizador em tela cheia: arrasta pro lado pra ir pra
 // próxima foto (scroll-snap nativo, funciona no dedo e no mouse).

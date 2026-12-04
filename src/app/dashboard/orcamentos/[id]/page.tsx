@@ -1,5 +1,6 @@
 'use client'
 
+import { quoteRodriguesStyle, isLojaMode } from '@/lib/loja'
 import { cleanPartsGuarantee } from '@/lib/parts-guarantee'
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
@@ -119,7 +120,7 @@ export default function OrcamentoDetailPage() {
   const [sharing, setSharing] = useState(false)
   const shareCardRef = useRef<HTMLDivElement>(null)
   const docRef = useRef<HTMLDivElement>(null)
-  const isRodQuote = tenantData?.call_form_config?.rodrigues_custom === true && !!quote
+  const isRodQuote = quoteRodriguesStyle(tenantData) && !!quote
   const docBase = `Orcamento ${quote?.quote_number ?? ''} ${quote?.client_name ?? ''}`
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/[^a-zA-Z0-9._-]+/g, '_')
   const docShare = useSheetShare(docRef, docBase, `Orçamento ${quote?.quote_number ?? ''}`,
@@ -194,6 +195,8 @@ export default function OrcamentoDetailPage() {
 
   async function handleApprove() {
     if (!quote) return
+    // Loja: aprovar só marca o orçamento (não tem chamado de técnico)
+    if (isLojaMode(tenantData)) { await updateStatus('aprovado'); return }
     setUpdatingStatus(true)
     try {
       const supabase = createClient()
@@ -232,7 +235,7 @@ export default function OrcamentoDetailPage() {
   }
 
   const status = STATUS_MAP[quote.status] ?? STATUS_MAP.pendente
-  const isRodrigues = tenantData?.call_form_config?.rodrigues_custom === true
+  const isRodrigues = quoteRodriguesStyle(tenantData)
   const rodDoc = isRodrigues ? rodriguesQuoteDoc(quote, tenantData) : null
   const originBranding = quote.origin ? (tenantData?.origin_branding?.[quote.origin] ?? null) : null
   const brandColor = originBranding?.color ?? tenantData?.primary_color ?? '#f97316'
@@ -332,7 +335,7 @@ export default function OrcamentoDetailPage() {
               ['CPF/CNPJ', quote.client_cpf],
               ['Endereço', quote.client_address],
               ['Cidade', quote.client_city],
-              ['Origem', tenantData?.call_form_config?.rodrigues_custom === true ? null : siteName],
+              ['Origem', quoteRodriguesStyle(tenantData) ? null : siteName],
               ['Válido até', quote.valid_until ? new Date(quote.valid_until + 'T12:00:00').toLocaleDateString('pt-BR') : null],
             ].filter(([, v]) => v).map(([label, value]) => (
               <div key={String(label)}>

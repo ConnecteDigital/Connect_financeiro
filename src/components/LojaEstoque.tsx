@@ -142,6 +142,7 @@ export default function LojaEstoque() {
                         {i.media.slice(0, 4).map((m, idx) => (
                           <span key={m.path} className="relative block w-16 h-16 rounded-lg overflow-hidden border border-zinc-200 bg-zinc-100">
                             <MediaThumb src={mediaUrl(m.path)} video={m.video} />
+                            {m.internal && <span className="absolute top-0.5 left-0.5 text-[10px] bg-zinc-900/75 text-white rounded px-1" title="Só a empresa vê">🔒</span>}
                             {idx === 3 && i.media.length > 4 && <span className="absolute inset-0 bg-black/55 text-white text-xs font-bold flex items-center justify-center">+{i.media.length - 4}</span>}
                           </span>
                         ))}

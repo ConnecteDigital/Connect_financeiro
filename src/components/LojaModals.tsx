@@ -1,5 +1,7 @@
 'use client'
 
+import { createExpense } from '@/lib/db/expenses'
+import { LOJA_CATEGORIES } from '@/lib/loja'
 import MoneyInput from '@/components/MoneyInput'
 import Portal from '@/components/Portal'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -50,7 +52,7 @@ function Actions({ busy, onClose, onSave, label, disabled }: { busy: boolean; on
 }
 
 // Cadastrar / editar equipamento ou peça
-interface PendingMedia { id: string; file: File; preview: string; video: boolean }
+interface PendingMedia { id: string; file: File; preview: string; video: boolean; internal?: boolean }
 
 export function ItemFormModal({ item, defaultKind, knownTypes = [], onClose, onSaved }: {
   item?: LojaItem | null; defaultKind: ItemKind; knownTypes?: string[]; onClose: () => void; onSaved: (warning?: string) => void
@@ -86,6 +88,10 @@ export function ItemFormModal({ item, defaultKind, knownTypes = [], onClose, onS
   const photoRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
+  // Fotos internas (só a empresa vê; não vão pra vitrine)
+  const internalCamRef = useRef<HTMLInputElement>(null)
+  const internalGalRef = useRef<HTMLInputElement>(null)
+  const [mediaDirty, setMediaDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const isEquip = kind === 'maquina'
@@ -109,10 +115,10 @@ export function ItemFormModal({ item, defaultKind, knownTypes = [], onClose, onS
   const fullCost = (Number(cost) || 0) + costsSum
   const profit = (Number(price) || 0) - fullCost
 
-  function addFiles(list: FileList | null) {
+  function addFiles(list: FileList | null, internal = false) {
     if (!list?.length) return
     setPending(prev => [...prev, ...Array.from(list).map(file => ({
-      id: `${Date.now()}${Math.random()}`, file, preview: URL.createObjectURL(file), video: isVideoFile(file),
+      id: `${Date.now()}${Math.random()}`, file, preview: URL.createObjectURL(file), video: isVideoFile(file), internal,
     }))])
   }
 
@@ -145,9 +151,9 @@ export function ItemFormModal({ item, defaultKind, knownTypes = [], onClose, onS
         warning = lojaErrorMessage(e, 'Item salvo, mas os gastos não foram gravados.')
       }
     }
-    if (pending.length > 0 || removed.length > 0) {
+    if (pending.length > 0 || removed.length > 0 || mediaDirty) {
       try {
-        const failed = await saveLojaMedia(id, keep, removed, pending.map(p => p.file))
+        const failed = await saveLojaMedia(id, keep, removed, pending.map(p => ({ file: p.file, internal: p.internal })))
         if (failed > 0) warning = `Item salvo, mas ${failed} arquivo${failed > 1 ? 's' : ''} não subi${failed > 1 ? 'ram' : 'u'} (vídeo muito grande ou sem internet). Edite o item pra tentar de novo.`
       } catch (e: any) {
         console.error(e)
@@ -271,15 +277,15 @@ export function ItemFormModal({ item, defaultKind, knownTypes = [], onClose, onS
           <input ref={photoRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
           <input ref={videoRef} type="file" accept="video/*" capture="environment" className="hidden" onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
           <input ref={galleryRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
-          {(keep.length > 0 || pending.length > 0) && (
+          {(keep.some(m => !m.internal) || pending.some(p => !p.internal)) && (
             <div className="grid grid-cols-3 gap-2 mt-2">
-              {keep.map(m => (
+              {keep.filter(m => !m.internal).map(m => (
                 <div key={m.path} className={thumb}>
                   <MediaThumb src={mediaUrl(m.path)} video={m.video} />
                   <button type="button" onClick={() => { setKeep(k => k.filter(x => x.path !== m.path)); setRemoved(r => [...r, m]) }} className={removeBtn}><X className="w-3 h-3" /></button>
                 </div>
               ))}
-              {pending.map(p => (
+              {pending.filter(p => !p.internal).map(p => (
                 <div key={p.id} className={thumb}>
                   <MediaThumb src={p.preview} video={p.video} />
                   <button type="button" onClick={() => { URL.revokeObjectURL(p.preview); setPending(l => l.filter(x => x.id !== p.id)) }} className={removeBtn}><X className="w-3 h-3" /></button>
@@ -287,7 +293,35 @@ export function ItemFormModal({ item, defaultKind, knownTypes = [], onClose, onS
               ))}
             </div>
           )}
-          <p className="text-[11px] text-zinc-400 mt-1.5">Vídeo curto sobe melhor. As fotos e vídeos são enviados quando você tocar em Salvar.</p>
+          <p className="text-[11px] text-zinc-400 mt-1.5">Essas aparecem pro cliente no link da vitrine. Vídeo curto sobe melhor; tudo é enviado quando você tocar em Salvar.</p>
+        </Field>
+      )}
+
+      {isEquip && (
+        <Field label="🔒 Fotos internas (só a empresa vê)">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => internalCamRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-medium bg-zinc-800 text-white"><Camera className="w-4 h-4" /> Foto</button>
+            <button type="button" onClick={() => internalGalRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-medium bg-zinc-50 border border-zinc-200 text-zinc-600"><Paperclip className="w-4 h-4" /> Galeria</button>
+          </div>
+          <input ref={internalCamRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { addFiles(e.target.files, true); e.target.value = '' }} />
+          <input ref={internalGalRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={e => { addFiles(e.target.files, true); e.target.value = '' }} />
+          {(keep.some(m => m.internal) || pending.some(p => p.internal)) && (
+            <div className="grid grid-cols-3 gap-2 mt-2">
+              {keep.filter(m => m.internal).map(m => (
+                <div key={m.path} className={`${thumb} ring-2 ring-zinc-700`}>
+                  <MediaThumb src={mediaUrl(m.path)} video={m.video} />
+                  <button type="button" onClick={() => { setKeep(k => k.filter(x => x.path !== m.path)); setRemoved(r => [...r, m]) }} className={removeBtn}><X className="w-3 h-3" /></button>
+                </div>
+              ))}
+              {pending.filter(p => p.internal).map(p => (
+                <div key={p.id} className={`${thumb} ring-2 ring-zinc-700`}>
+                  <MediaThumb src={p.preview} video={p.video} />
+                  <button type="button" onClick={() => { URL.revokeObjectURL(p.preview); setPending(l => l.filter(x => x.id !== p.id)) }} className={removeBtn}><X className="w-3 h-3" /></button>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="text-[11px] text-zinc-400 mt-1.5">Defeito, etiqueta, nota de compra… Não aparecem no link da vitrine.</p>
         </Field>
       )}
 
@@ -464,6 +498,69 @@ export function ReceiveModal({ item, items, onClose, onSaved }: { item?: LojaIte
           <Actions busy={busy} onClose={onClose} onSave={save} label="Registrar" />
         </>
       )}
+    </Sheet>
+  )
+}
+
+// "Gastei": lançar um gasto da loja sem abrir o Financeiro inteiro
+export function ExpenseQuickModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+  const [amount, setAmount] = useState('')
+  const [description, setDescription] = useState('')
+  const [category, setCategory] = useState('')
+  const [date, setDate] = useState(today)
+  const [paid, setPaid] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function save() {
+    const value = Number(amount) || 0
+    if (value <= 0) { setError('Informe o valor.'); return }
+    if (!description.trim()) { setError('Diga com o que foi o gasto.'); return }
+    if (!category) { setError('Escolha o tipo do gasto.'); return }
+    setBusy(true); setError('')
+    try {
+      await createExpense({
+        description: description.trim(), category, amount: value, type: 'avulso',
+        status: paid ? 'pago' : 'pendente', due_date: date, paid_date: paid ? date : null,
+      })
+      onSaved()
+    } catch (e) {
+      console.error(e); setError('Não foi possível lançar o gasto.')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <Sheet title="Lançar gasto" onClose={onClose}>
+      <Field label="Quanto gastou? *">
+        <MoneyInput inputMode="decimal" min="0" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} className={`${input} text-lg font-bold`} placeholder="0,00" autoFocus />
+      </Field>
+      <Field label="Com o quê? *">
+        <input value={description} onChange={e => setDescription(e.target.value)} className={input} placeholder="Ex: Conta de luz, compressor pra geladeira, frete..." />
+      </Field>
+      <Field label="Tipo do gasto *">
+        <div className="flex flex-wrap gap-2">
+          {LOJA_CATEGORIES.map(c => (
+            <button key={c} type="button" onClick={() => setCategory(c)}
+              className={`px-3 py-2 rounded-xl text-sm font-medium border transition ${category === c ? 'text-white border-transparent' : 'bg-white text-zinc-700 border-zinc-200'}`}
+              style={category === c ? { background: 'var(--primary)' } : {}}>{c}</button>
+          ))}
+        </div>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Data"><input type="date" value={date} onChange={e => setDate(e.target.value)} className={input} /></Field>
+        <Field label="Já foi pago?">
+          <div className="grid grid-cols-2 gap-1.5">
+            {([[true, 'Sim'], [false, 'Não']] as const).map(([v, l]) => (
+              <button key={l} type="button" onClick={() => setPaid(v)}
+                className={`py-2.5 rounded-xl text-sm font-semibold border ${paid === v ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200'}`}>{l}</button>
+            ))}
+          </div>
+        </Field>
+      </div>
+      {!paid && <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">Fica como "a pagar" no Financeiro, na data escolhida.</p>}
+      {error && <p className="text-sm text-red-500">{error}</p>}
+      <Actions busy={busy} onClose={onClose} onSave={save} label="Lançar gasto" />
     </Sheet>
   )
 }

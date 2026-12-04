@@ -7,7 +7,7 @@ import {
   LayoutDashboard, PhoneCall, Users,
   BarChart3, Settings, LogOut, Building2,
   Plus, MoreHorizontal, UserCog, Moon, Sun, Sparkles,
-  Wallet, FileText, ShieldCheck, KeyRound, Package, Timer,
+  Wallet, FileText, ClipboardList, ShieldCheck, KeyRound, Package, Timer,
 } from 'lucide-react'
 import { ConnectDigitalLogo } from '@/components/logos'
 import { useTenant } from '@/lib/tenant-context'
@@ -59,6 +59,7 @@ const tecnicoNav = [
 const lojaNav = [
   { href: '/dashboard',               label: 'Início',     icon: LayoutDashboard },
   { href: '/dashboard/pedidos',       label: 'Pedidos',    icon: FileText },
+  { href: '/dashboard/orcamentos',    label: 'Orçamentos', icon: ClipboardList },
   { href: '/dashboard/estoque',       label: 'Estoque',    icon: Package },
   { href: '/dashboard/financeiro',    label: 'Financeiro', icon: Wallet },
   { href: '/dashboard/configuracoes', label: 'Ajustes',    icon: Settings },
@@ -128,7 +129,7 @@ function BottomNav({ onMoreClick, moreOpen, visible }: { onMoreClick: () => void
                 const active = isActive(href)
                 return (
                   <Link key={href} href={href}
-                    className={`flex flex-col items-center gap-0.5 ${simpleNav.length > 4 ? 'px-2' : 'px-6'} py-1 rounded-xl transition-all min-w-0`}
+                    className={`flex flex-col items-center gap-0.5 ${simpleNav.length > 5 ? 'px-0.5' : simpleNav.length > 4 ? 'px-2' : 'px-6'} py-1 rounded-xl transition-all min-w-0`}
                     style={{ color: active ? 'var(--primary)' : '#8e8e93' }}>
                     <div className="w-10 h-7 flex items-center justify-center rounded-xl transition-all"
                       style={active ? { background: 'rgba(var(--primary-rgb),0.1)' } : {}}>

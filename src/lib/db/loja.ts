@@ -5,7 +5,8 @@ import { getMyTenantId } from '@/lib/db/tenant'
 
 export type ItemKind = 'maquina' | 'peca'   // 'maquina' = equipamento (o nome antigo ficou no banco)
 
-export interface LojaMedia { path: string; video: boolean }
+// internal: foto só pra empresa (não aparece na vitrine do cliente)
+export interface LojaMedia { path: string; video: boolean; internal?: boolean }
 
 // Gasto pra deixar o aparelho pronto pra venda: peça usada, conserto, carreto...
 export type CostKind = 'peca' | 'conserto' | 'carreto' | 'outro'
@@ -100,16 +101,16 @@ export async function saveLojaItem(values: Omit<LojaItem, 'id' | 'media' | 'cost
 
 // Envia as fotos/vídeos novos, apaga os removidos e grava a lista no item.
 // Devolve quantos arquivos não subiram (ex.: vídeo grande demais).
-export async function saveLojaMedia(itemId: string, keep: LojaMedia[], removed: LojaMedia[], files: File[]): Promise<number> {
+export async function saveLojaMedia(itemId: string, keep: LojaMedia[], removed: LojaMedia[], files: { file: File; internal?: boolean }[]): Promise<number> {
   const supabase = createClient()
   const storage = supabase.storage.from(BUCKET)
   const media = [...keep]
   let failed = 0
-  for (const file of files) {
+  for (const { file, internal } of files) {
     const safe = file.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
     const path = `estoque-${itemId}/${Date.now()}_${safe}`
     const { error } = await storage.upload(path, file, { contentType: file.type || undefined })
-    if (error) { console.error(error); failed++ } else media.push({ path, video: isVideoFile(file) })
+    if (error) { console.error(error); failed++ } else media.push({ path, video: isVideoFile(file), ...(internal ? { internal: true } : {}) })
   }
   const { error } = await supabase.from('stock_items').update({ media }).eq('id', itemId)
   if (error) throw error

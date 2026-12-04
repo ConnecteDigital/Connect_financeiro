@@ -10,6 +10,7 @@ import { useTenant } from '@/lib/tenant-context'
 import RodriguesCommissionSettings from '@/components/RodriguesCommissionSettings'
 import ChannelSettings from '@/components/ChannelSettings'
 import { isLojaMode } from '@/lib/loja'
+import LojaCatalogSettings from '@/components/LojaCatalogSettings'
 import AccountAccessCard from '@/components/AccountAccessCard'
 import DocumentSignatureSettings from '@/components/DocumentSignatureSettings'
 
@@ -418,6 +419,7 @@ export default function ConfiguracoesPage() {
       {/* Rodrigues (gestor e loja): trocar senha e sair, direto nas configurações */}
       {(lojaMode || tenant?.call_form_config?.rodrigues_custom === true) && <AccountAccessCard />}
       {(lojaMode || tenant?.call_form_config?.rodrigues_custom === true) && <DocumentSignatureSettings />}
+      {lojaMode && <LojaCatalogSettings />}
 
       {/* Conta Loja: só Dados da Empresa e Identidade Visual */}
       {!lojaMode && (<>

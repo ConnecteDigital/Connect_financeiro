@@ -9,7 +9,7 @@ import { ArrowLeft, ChevronDown, Plus, Trash2, Wrench, Package, Percent, Truck, 
 import { localYmd } from '@/lib/tecnico-queue'
 import { APPLIANCE_BRANDS, APPLIANCE_TYPES } from '@/lib/service-config'
 import {
-  createShopOrder, updateShopOrder, saveSale, getCatalog, addToCatalog, removeFromCatalog, getPastClients, orderTotal, linesTotal, orderNumber,
+  createShopOrder, updateShopOrder, saveSale, getCatalog, addToCatalog, removeFromCatalog, catalogFits, getPastClients, orderTotal, linesTotal, orderNumber,
   isSale, orderTitle, saleResult, PAYMENT_METHODS, type ShopOrder, type ShopOrderInput, type OrderLine, type CatalogService, type OrderKind,
 } from '@/lib/db/shop-orders'
 import { getLojaItems, itemCostTotal, type LojaItem } from '@/lib/db/loja'
@@ -395,7 +395,7 @@ export default function ShopOrderEditor({ order, initialKind = 'servico', initia
         </button>
       </div>
 
-      {modal === 'servico' && <ServiceModal onClose={() => setModal(null)} onAdd={l => { set({ services: [...v.services, l] }); setModal(null); toastSuccess('Serviço adicionado ao pedido') }} />}
+      {modal === 'servico' && <ServiceModal appliance={v.appliance} onClose={() => setModal(null)} onAdd={l => { set({ services: [...v.services, l] }); setModal(null); toastSuccess('Serviço adicionado ao pedido') }} />}
       {modal === 'peca' && <PartModal sale={sale} onClose={() => setModal(null)} onAdd={l => { set({ parts: [...v.parts, l] }); setModal(null); toastSuccess(sale ? 'Produto adicionado' : 'Peça adicionada ao pedido') }} />}
     </div>
   )
@@ -465,14 +465,17 @@ function LineForm({ initial, onAdd, saveLabel, catalogToggle, partGuarantee, ask
   )
 }
 
-function ServiceModal({ onClose, onAdd }: { onClose: () => void; onAdd: (l: OrderLine) => void }) {
+function ServiceModal({ onClose, onAdd, appliance }: { onClose: () => void; onAdd: (l: OrderLine) => void; appliance?: string | null }) {
+  // Só os serviços do aparelho do pedido (e os que valem pra todos)
+  const [showAll, setShowAll] = useState(false)
   const [tab, setTab] = useState('novo')
   const [catalog, setCatalog] = useState<CatalogService[] | null>(null)
   const [picked, setPicked] = useState<CatalogService | null>(null)
   const [q, setQ] = useState('')
   const load = () => getCatalog().then(setCatalog).catch(() => setCatalog([]))
   useEffect(() => { load() }, [])
-  const list = useMemo(() => (catalog ?? []).filter(c => norm(c.name).includes(norm(q.trim()))), [catalog, q])
+  const list = useMemo(() => (catalog ?? []).filter(c => (showAll || catalogFits(c, appliance)) && norm(c.name).includes(norm(q.trim()))), [catalog, q, showAll, appliance])
+  const hidden = (catalog ?? []).filter(c => !catalogFits(c, appliance)).length
 
   return (
     <Sheet title="Adicionar serviço ao pedido" onClose={onClose}>
@@ -480,13 +483,18 @@ function ServiceModal({ onClose, onAdd }: { onClose: () => void; onAdd: (l: Orde
       {tab === 'novo' || picked ? (
         <LineForm key={picked?.id ?? 'novo'} catalogToggle={!picked} saveLabel="Adicionar esse serviço"
           initial={picked ? { description: picked.name, details: picked.details ?? '', unit: picked.unit ?? 'un.', unit_price: picked.unit_price } : undefined}
-          onAdd={async (l, save) => { if (save) await addToCatalog(l).catch(console.error); onAdd(l) }} />
+          onAdd={async (l, save) => { if (save) await addToCatalog(l, appliance).catch(console.error); onAdd(l) }} />
       ) : (
         <>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar no catálogo..." className={`${input} pl-9`} />
           </div>
+          {appliance && hidden > 0 && (
+            <button type="button" onClick={() => setShowAll(a => !a)} className="text-xs font-semibold" style={{ color: 'var(--primary)' }}>
+              {showAll ? `Mostrar só os de ${appliance}` : `Mostrando serviços de ${appliance} · ver todos (${hidden} de outros aparelhos)`}
+            </button>
+          )}
           <div className="max-h-72 overflow-y-auto divide-y divide-zinc-50 border border-zinc-100 rounded-xl">
             {catalog === null ? <p className="px-3 py-4 text-sm text-zinc-400 text-center">Carregando...</p>
               : list.length === 0 ? <p className="px-3 py-4 text-sm text-zinc-400 text-center">Catálogo vazio. Cadastre um serviço e marque &quot;Salvar no meu catálogo&quot;.</p>
