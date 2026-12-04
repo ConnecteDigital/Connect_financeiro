@@ -25,6 +25,7 @@ const OS_FIELDS = 'id, os_number, date, total_value, parts_cost, uber_cost, afte
 
 interface Entry {
   id: string
+  older?: boolean   // pendente de um dia anterior (acerto por dia)
   amount: number
   status: string
   due_date: string
@@ -81,10 +82,17 @@ export default function RodriguesComissoesBoard() {
     getAuxiliaries().then(a => setTecnicos(a.filter((x: any) => x.type === 'tecnico'))).catch(console.error)
   }, [])
 
+  // Acerto por dia (Eletromark): no "hoje" entra também o que ficou pendente
+  // de dias anteriores (ex.: serviço do dia 04 que só foi concluído no dia 05)
+  const carryOver = settlementOf(tenant) === 'dia' && mode === 'dia' && offset === 0
+  // Peça dividida (Eletromark): retorno também gera comissão
+  const returnsCount = tenant?.call_form_config?.return_parts_share === true
+
   const load = useCallback(async () => {
     setLoading(true)
     const supabase = createClient()
-    const [{ data: exp }, { data: sos }] = await Promise.all([
+    const since = (() => { const d = new Date(`${period.start}T12:00:00`); d.setDate(d.getDate() - 60); return localYmd(d) })()
+    const [{ data: exp }, { data: sos }, older, olderCards] = await Promise.all([
       supabase.from('expenses')
         .select('id, amount, status, due_date, paid_date, description, auxiliary_id, source_service_order_id, category, notes')
         .in('category', ['Pessoal', 'Uber']).not('auxiliary_id', 'is', null)
@@ -92,10 +100,21 @@ export default function RodriguesComissoesBoard() {
         .order('due_date', { ascending: false }),
       supabase.from('service_orders').select(OS_FIELDS)
         .gte('date', period.start).lte('date', period.end).is('card_net_value', null),
+      carryOver
+        ? supabase.from('expenses')
+            .select('id, amount, status, due_date, paid_date, description, auxiliary_id, source_service_order_id, category, notes')
+            .in('category', ['Pessoal', 'Uber']).not('auxiliary_id', 'is', null).eq('status', 'pendente')
+            .gte('due_date', since).lt('due_date', period.start)
+            .order('due_date', { ascending: false })
+        : Promise.resolve({ data: [] as any[] }),
+      carryOver
+        ? supabase.from('service_orders').select(OS_FIELDS)
+            .gte('date', since).lt('date', period.start).is('card_net_value', null)
+        : Promise.resolve({ data: [] as any[] }),
     ])
-    const list = (exp ?? []) as Entry[]
+    const list = [...(exp ?? []), ...((older.data ?? []) as any[]).map(e => ({ ...e, older: true }))] as Entry[]
     setEntries(list)
-    setCardWaiting((sos ?? []).filter((so: any) => osCardPending(so) && !one(so.call)?.return_of_call_id))
+    setCardWaiting([...(sos ?? []), ...(olderCards.data ?? [])].filter((so: any) => osCardPending(so) && (returnsCount || !one(so.call)?.return_of_call_id)))
     const ids = Array.from(new Set(list.map(e => e.source_service_order_id).filter(Boolean))) as string[]
     if (ids.length) {
       // return_service_value vem da migration_v34: busca à parte pra não quebrar se ela ainda não rodou
@@ -107,7 +126,7 @@ export default function RodriguesComissoesBoard() {
       setOrders(Object.fromEntries((data ?? []).map((so: any) => [so.id, { ...so, return_service_value: retMap[so.id] ?? 0 }])))
     } else setOrders({})
     setLoading(false)
-  }, [period.start, period.end])
+  }, [period.start, period.end, carryOver, returnsCount])
 
   useEffect(() => { load() }, [load])
 
@@ -272,6 +291,12 @@ export default function RodriguesComissoesBoard() {
             </div>
           </div>
 
+          {selected.entries.some(e => e.older) && (
+            <div className="bg-amber-50 border-b border-amber-100 px-4 py-2.5 text-xs text-amber-800">
+              <span className="font-semibold">Inclui {fmt(selected.entries.filter(e => e.older).reduce((t, e) => t + Number(e.amount), 0))} de dias anteriores</span> que ainda não foi pago.
+            </div>
+          )}
+
           {selected.cardWaiting.length > 0 && (
             <div className="bg-sky-50 border-b border-sky-100 px-4 py-2.5">
               <p className="text-xs font-semibold text-sky-800 flex items-center gap-1.5 mb-1"><CreditCard className="w-3.5 h-3.5" /> Aguardando o valor do cartão</p>
@@ -314,6 +339,7 @@ export default function RodriguesComissoesBoard() {
                       <button type="button" onClick={() => setOpenDetail(open ? null : e.id)} className="flex-1 min-w-0 text-left">
                         <p className="text-sm font-medium text-zinc-800 truncate">{so ? clientOf(so) : e.description}</p>
                         <p className="text-xs text-zinc-500 truncate">
+                          {e.older && <span className="text-amber-700 font-semibold">Dia anterior · </span>}
                           {[so?.os_number, ptDate(so?.date ?? e.due_date), one(so?.call)?.call_neighborhood].filter(Boolean).join(' · ')}
                         </p>
                       </button>

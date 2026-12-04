@@ -67,16 +67,19 @@ export default function ComissaoPage() {
       setMyPct(data?.percentage != null ? Number(data.percentage) : null)
     })
   }, [])
+  const returnsCount = tenant?.call_form_config?.return_parts_share === true
   // Serviços do mês no cartão que o dono ainda não confirmou: a comissão
   // só é lançada depois disso
   useEffect(() => {
     createClient().from('service_orders').select(OS_FIELDS)
       .gte('date', start).lte('date', end).is('card_net_value', null)
-      .then(({ data }) => setCardWaiting((data ?? []).filter((so: any) => osCardPending(so) && !one(so.call)?.return_of_call_id)))
-  }, [start, end])
+      .then(({ data }) => setCardWaiting((data ?? []).filter((so: any) => osCardPending(so) && (returnsCount || !one(so.call)?.return_of_call_id))))
+  }, [start, end, returnsCount])
 
+  // Acerto por dia: no "hoje" entra também o que ficou pendente de dias anteriores
+  const carryOver = settle === 'dia' && mode === 'dia' && offset === 0
   const monthEntries = entries
-    .filter(e => e.due_date >= start && e.due_date <= end)
+    .filter(e => (e.due_date >= start && e.due_date <= end) || (carryOver && e.status === 'pendente' && e.due_date < start))
     .sort((a, b) => String(b.due_date).localeCompare(String(a.due_date)))
 
   const sum = (list: any[]) => list.reduce((s, e) => s + Number(e.amount || 0), 0)
