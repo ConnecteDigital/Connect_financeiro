@@ -94,6 +94,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   const [usedParts, setUsedParts] = useState<'' | 'sim' | 'nao'>('')
   const [hadUber, setHadUber] = useState<'' | 'sim' | 'nao'>('')
   const [termoFiles, setTermoFiles] = useState<PendingFile[]>([])
+  // Técnico fotografou o termo no campo das fotos do serviço: pergunta qual é
+  const [askTermo, setAskTermo] = useState(false)
   const termoRef = useRef<HTMLInputElement>(null)
   const termoGalleryRef = useRef<HTMLInputElement>(null)
   const draftReady = useRef(false)
@@ -238,6 +240,37 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
     })
   }
 
+  // Passa uma foto das "fotos do serviço" pra "termo de garantia" (sobe de
+  // novo com o nome de termo e apaga a anterior)
+  async function markAsTermo(f: PendingFile) {
+    if (f.status === 'enviando') return
+    setAskTermo(false); setError('')
+    setPendingFiles(prev => prev.filter(x => x.id !== f.id))
+    const entry: PendingFile = { ...f, id: `${f.id}_termo`, status: 'enviando' }
+    setTermoFiles(prev => [...prev, entry])
+    const storage = createClient().storage.from('chamados-anexos')
+    try {
+      let file = f.file
+      if (!file) {
+        const res = await fetch(storage.getPublicUrl(f.path!).data.publicUrl)
+        if (!res.ok) throw new Error(`download ${res.status}`)
+        const blob = await res.blob()
+        file = new File([blob], f.name, { type: blob.type || 'image/jpeg' })
+      }
+      const path = `${id}/${Date.now()}_termo_${safeFileName(f.name)}`
+      const { error: upErr } = await storage.upload(path, file, { contentType: file.type || undefined })
+      if (upErr) throw upErr
+      if (f.path) storage.remove([f.path]).catch(console.error)
+      setTermoFiles(prev => prev.map(x => x.id === entry.id ? { ...x, file, path, status: 'ok' } : x))
+    } catch (e) {
+      console.error(e)
+      // Não deu: devolve a foto pro lugar dela
+      setTermoFiles(prev => prev.filter(x => x.id !== entry.id))
+      setPendingFiles(prev => [...prev, f])
+      setError('Não foi possível usar essa foto como termo. Confira a internet e tente de novo.')
+    }
+  }
+
   const partsTotal = stockLines.reduce((s, l) => s + l.total_value, 0) + extraPartsCost
   // Valor cobrado: o que foi digitado como recebido — no retorno também.
   // (Antes o retorno somava o valor da peça do estoque por cima do que o
@@ -260,8 +293,16 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
     if (hadUber === 'sim' && !(uberCost > 0)) return fail('Informe o valor do Uber.')
     if (!observations.trim()) return fail('Descreva o serviço que foi feito.')
     if (withGuarantee && usedParts === 'sim' && cleanPartsGuarantee(partsGuarantee).length === 0) return fail('Informe a garantia das peças: toque na peça em "Garantia das peças" e escolha o prazo.')
-    if (!so && termoFiles.length === 0) return fail('Tire a foto do termo de garantia.')
-    if (!so && pendingFiles.length === 0) return fail('Tire pelo menos uma foto do serviço.')
+    if (!so && termoFiles.length === 0) {
+      // A foto do termo pode ter ido pro campo das fotos do serviço: pergunta
+      // qual é, em vez de travar
+      if (pendingFiles.some(f => f.preview && f.status !== 'enviando')) {
+        setAskTermo(true)
+        return fail('Falta a foto do termo de garantia. Se ela já está nas fotos do serviço, toque nela aqui embaixo.')
+      }
+      return fail('Tire a foto do termo de garantia no botão verde "Fotografar termo assinado".')
+    }
+    if (!so && pendingFiles.length === 0) return fail('Falta uma foto do serviço feito (o aparelho ou a peça trocada). Toque em "Tirar foto" em "Fotos e arquivos do serviço".')
     return true
   }
 
@@ -558,7 +599,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         )}
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-2">Fotos e arquivos do serviço{strict && !so ? ' *' : ''}</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Fotos e arquivos do serviço{strict && !so ? ' *' : ''}</label>
+          {strict && !so && <p className="text-xs text-slate-400 mb-2">Foto do aparelho ou da peça trocada. O termo vai no botão verde acima.</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => cameraRef.current?.click()}
               className="flex items-center gap-2 px-4 py-2.5 bg-orange-50 border border-orange-200 text-orange-600 rounded-xl text-sm font-medium hover:bg-orange-100 transition">
@@ -577,13 +619,21 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
             <div className="grid grid-cols-3 gap-2 mt-2">
               {pendingFiles.map(f => (
                 <div key={f.id} className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
-                  {f.preview
-                    // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={f.preview} alt={f.name} className="w-full h-20 object-cover" />
-                    : <p className="h-20 flex items-center justify-center text-xs text-slate-400 px-1 truncate">{f.name}</p>}
-                  <UploadBadge status={f.status} />
+                  <div className="relative">
+                    {f.preview
+                      // eslint-disable-next-line @next/next/no-img-element
+                      ? <img src={f.preview} alt={f.name} className="w-full h-20 object-cover" />
+                      : <p className="h-20 flex items-center justify-center text-xs text-slate-400 px-1 truncate">{f.name}</p>}
+                    <UploadBadge status={f.status} />
+                  </div>
                   <button type="button" onClick={() => removeFile(f.id)}
                     className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1"><X className="w-3 h-3" /></button>
+                  {strict && !so && f.preview && (
+                    <button type="button" onClick={() => markAsTermo(f)} disabled={f.status === 'enviando'}
+                      className="w-full py-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border-t border-emerald-200 disabled:opacity-40">
+                      É o termo de garantia
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -592,6 +642,23 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
       </div>
 
       {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-4 py-3">{error}</div>}
+      {askTermo && termoFiles.length === 0 && pendingFiles.some(f => f.preview) && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2">
+          <p className="text-sm font-semibold text-emerald-800">Qual dessas fotos é o termo de garantia?</p>
+          <div className="grid grid-cols-3 gap-2">
+            {pendingFiles.filter(f => f.preview).map(f => (
+              <button key={f.id} type="button" onClick={() => markAsTermo(f)} disabled={f.status === 'enviando'}
+                className="rounded-lg overflow-hidden border-2 border-emerald-300 bg-white disabled:opacity-40">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={f.preview} alt={f.name} className="w-full h-20 object-cover" />
+                <span className="block py-1 text-[11px] font-semibold text-emerald-700">É esta</span>
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => { setAskTermo(false); setError(''); termoRef.current?.click() }}
+            className="text-xs font-semibold text-emerald-700 underline">Nenhuma, vou fotografar o termo agora</button>
+        </div>
+      )}
 
       <button onClick={handleSave} disabled={saving}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl text-base font-bold text-white disabled:opacity-60 transition"
