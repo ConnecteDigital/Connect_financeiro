@@ -425,7 +425,7 @@ export default function ConfiguracoesPage() {
       </div>
 
       {/* Rodrigues (gestor e loja): trocar senha e sair, direto nas configurações */}
-      {(lojaMode || tenant?.call_form_config?.rodrigues_custom === true) && <AccountAccessCard />}
+      {(lojaMode || tenant?.call_form_config?.rodrigues_custom === true) && <AccountAccessCard editable />}
       {(lojaMode || tenant?.call_form_config?.rodrigues_custom === true) && <DocumentSignatureSettings />}
       {lojaMode && <LojaCatalogSettings />}
 
