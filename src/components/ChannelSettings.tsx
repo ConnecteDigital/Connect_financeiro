@@ -4,13 +4,15 @@ import { useState } from 'react'
 import { Radio, Plus, X, Loader2, Check, Save } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useTenant } from '@/lib/tenant-context'
-import { BASE_CHANNELS, customChannels, channelValueOf, type Channel } from '@/lib/channels'
+import { BASE_CHANNELS, customChannels, fixedChannels, channelValueOf, type Channel } from '@/lib/channels'
 
 // Configurações: canais de atendimento (por onde o cliente chegou).
 // Os 5 padrão ficam sempre; aqui a empresa cria os dela (ex.: Google Maps).
 export default function ChannelSettings() {
   const { tenant, updateTenant } = useTenant()
   const [list, setList] = useState<Channel[]>(() => customChannels(tenant))
+  // Empresa com lista própria (Eletromark): mostra essa lista no lugar das 5 padrão
+  const fixed = fixedChannels(tenant) ?? BASE_CHANNELS
   const [name, setName] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -20,7 +22,7 @@ export default function ChannelSettings() {
     const label = name.trim()
     const value = channelValueOf(label)
     if (!label || !value) return
-    if ([...BASE_CHANNELS, ...list].some(c => c.value === value)) { setError('Esse canal já existe.'); return }
+    if ([...fixed, ...list].some(c => c.value === value)) { setError('Esse canal já existe.'); return }
     setList(prev => [...prev, { value, label }])
     setName(''); setError(''); setSaved(false)
   }
@@ -54,7 +56,7 @@ export default function ChannelSettings() {
       <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Por onde o cliente chegou. Aparecem no cadastro do chamado, nos filtros e nos relatórios.</p>
 
       <div className="flex flex-wrap gap-2">
-        {BASE_CHANNELS.map(c => (
+        {fixed.map(c => (
           <span key={c.value} className="px-3 py-1.5 rounded-lg text-sm font-medium border" style={{ background: 'var(--surface-secondary)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>{c.label}</span>
         ))}
         {list.map(c => (

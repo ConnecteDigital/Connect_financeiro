@@ -718,7 +718,8 @@ export default function ConfiguracoesPage() {
         />
       </div>
 
-      {/* Origens dos Chamados */}
+      {/* Origens dos Chamados (não aparece no chamado da Rodrigues/Eletromark, que usa os Canais) */}
+      {tenant?.call_form_config?.rodrigues_custom !== true && (
       <div className="rounded-xl border p-6 space-y-4"
         style={{ background: 'var(--surface)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-sm)' }}>
         <div className="flex items-center gap-2 border-b pb-3" style={{ borderColor: 'var(--border)' }}>
@@ -777,6 +778,7 @@ export default function ConfiguracoesPage() {
           </button>
         </div>
       </div>
+      )}
 
       <ChannelSettings />
       </>)}

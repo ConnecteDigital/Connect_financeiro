@@ -33,12 +33,19 @@ export function customChannels(tenant: TenantLike): Channel[] {
   return Array.isArray(list) ? list.filter((c: any) => c?.value && c?.label) : []
 }
 
+// Lista própria da empresa (call_form_config.call_channels), no lugar das 5 padrão
+export function fixedChannels(tenant: TenantLike): Channel[] | null {
+  const own = tenant?.call_form_config?.call_channels
+  return Array.isArray(own) && own.length ? own.filter((c: any) => c?.value && c?.label) : null
+}
+
 export function channelsFor(tenant: TenantLike): Channel[] {
   // Lista própria da empresa no lugar das padrão (Eletromark: WhatsApp,
   // Ligação, Loja Eletromark, Site/Google)
-  const own = tenant?.call_form_config?.call_channels
-  if (Array.isArray(own) && own.length) return own.filter((c: any) => c?.value && c?.label)
+  // + os que a empresa criou em Configurações (Canais de Atendimento)
   const extra = customChannels(tenant)
+  const own = fixedChannels(tenant)
+  if (own) return [...own, ...extra.filter(c => !own.some(o => o.value === c.value))]
   const out = [...BASE_CHANNELS, ...extra]
   if (isNovoAmbiental(tenant) && !out.some(c => c.value === GOOGLE_MAPS.value)) out.push(GOOGLE_MAPS)
   if (tenant?.call_form_config?.rodrigues_custom === true && !out.some(c => c.value === LOJA.value)) out.push(LOJA)
