@@ -87,10 +87,13 @@ const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:
 export function computeLocks(calls: QueueCall[], openCallIds: Set<string>, today: string, unlockBefore = 0, nowMin = minutesNow()): Map<string, LockInfo> {
   const locks = new Map<string, LockInfo>()
   const sorted = [...calls].sort(compareQueue)
-  const head = sorted.find(c => callDay(c) <= today)
+  // Chamado de dia que já passou e ficou "agendado" (não foi atendido nem
+  // encerrado) não trava a agenda de hoje: fica liberado, e a fila de hoje
+  // começa no primeiro chamado de hoje.
+  const head = sorted.find(c => callDay(c) === today)
   for (const c of sorted) {
     const day = callDay(c)
-    if (openCallIds.has(c.id)) {
+    if (openCallIds.has(c.id) || day < today) {
       locks.set(c.id, { locked: false, message: '' })
     } else if (c.id === head?.id) {
       const opensAt = unlockBefore > 0 && day === today && c.scheduled_time ? toMinutes(c.scheduled_time) - unlockBefore : null
