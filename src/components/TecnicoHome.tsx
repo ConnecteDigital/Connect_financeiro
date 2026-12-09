@@ -8,7 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useTenant } from '@/lib/tenant-context'
 import { getOpenVisit } from '@/lib/db/service-visits'
 import { formatDuration } from '@/lib/business-hours'
-import { useTecnicoQueue, compareQueue, localYmd, callKind, CALL_KIND_STYLE } from '@/lib/tecnico-queue'
+import { useTecnicoQueue, compareQueue, localYmd, callKind, outcomeTag, CALL_KIND_STYLE } from '@/lib/tecnico-queue'
 import { getBlocksForRange, blockLabel, type BlockOnDay } from '@/lib/db/schedule-blocks'
 import { greeting } from '@/lib/greeting'
 import { periodOf, settlementOf } from '@/lib/period'
@@ -43,7 +43,7 @@ const addressOf = (c: any) => [[c.call_address, c.address_number].filter(Boolean
 
 // Linha de chamado nas listas (cards do resumo e busca). O endereço só
 // aparece em chamado já atendido: os agendados seguem a ordem da fila.
-function CallRow({ c }: { c: any }) {
+function CallRow({ c, tag }: { c: any; tag?: string | null }) {
   const pill = STATUS_PILL[c.status]
   const time = c.scheduled_time ? String(c.scheduled_time).slice(0, 5) : null
   const date = new Date(dayOf(c) + 'T12:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
@@ -56,7 +56,7 @@ function CallRow({ c }: { c: any }) {
         </p>
         {c.status !== 'agendado' && addressOf(c) && <p className="text-xs text-zinc-400 truncate">{addressOf(c)}</p>}
       </div>
-      {pill && <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border flex-shrink-0 ${pill.cls}`}>{pill.label}</span>}
+      {pill && <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border flex-shrink-0 ${pill.cls}`}>{tag ?? pill.label}</span>}
       <ChevronRight className="w-4 h-4 text-zinc-300 flex-shrink-0" />
     </Link>
   )
@@ -350,7 +350,7 @@ export default function TecnicoHome() {
             <p className="py-8 text-center text-sm text-zinc-400">Nenhum chamado aqui neste mês</p>
           ) : (
             <div className="divide-y divide-zinc-100 -mt-2">
-              {listCalls.map(c => <CallRow key={c.id} c={c} />)}
+              {listCalls.map(c => <CallRow key={c.id} c={c} tag={outcomeTag(c, visitsOf(c.id))} />)}
             </div>
           )}
         </Sheet>
@@ -374,7 +374,7 @@ export default function TecnicoHome() {
               <p className="py-8 text-center text-sm text-zinc-400">Nenhum chamado encontrado</p>
             ) : (
               <div className="divide-y divide-zinc-100 -mt-2">
-                {results.map(c => <CallRow key={c.id} c={c} />)}
+                {results.map(c => <CallRow key={c.id} c={c} tag={outcomeTag(c, visitsOf(c.id))} />)}
               </div>
             )}
           </div>

@@ -68,6 +68,16 @@ export function finishedDay(call: { date: string; scheduled_date?: string | null
   return last ? localYmd(new Date(last.finished_at!)) : callDay(call)
 }
 
+// Etiqueta do motivo quando o chamado "não aprovou" por outro motivo
+// (o status no banco é o mesmo: nao_aprovou)
+export function outcomeTag(call: { status?: string }, visits: VisitInfo[]): string | null {
+  if (call.status !== 'nao_aprovou') return null
+  const last = visits.filter(v => v.finished_at).sort((a, b) => String(b.finished_at).localeCompare(String(a.finished_at)))[0]
+  if (last?.outcome === 'sem_defeito') return 'Sem defeito · sem cobrança'
+  if (last?.outcome === 'sem_conserto') return 'Sem conserto'
+  return null
+}
+
 // Abas de concluídos do técnico
 export const FINISHED_TABS: { key: string; label: string; statuses: string[] }[] = [
   { key: 'aprovados', label: 'Aprovados', statuses: ['aprovado'] },

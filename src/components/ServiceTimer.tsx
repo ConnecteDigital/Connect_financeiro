@@ -15,7 +15,7 @@ const END_REASONS: { value: VisitOutcome; label: string; date: 'required' | 'opt
   { value: 'orcamento', label: 'Orçamento — cliente vai decidir', date: 'none', notes: false },
   { value: 'nao_aprovou', label: 'Cliente não aprovou', date: 'none', notes: false },
   { value: 'sem_conserto', label: 'Não tem conserto', date: 'none', notes: false },
-  { value: 'sem_defeito', label: 'Não tinha defeito', date: 'none', notes: false },
+  { value: 'sem_defeito', label: 'Não tinha defeito (sem cobrança)', date: 'none', notes: false },
   { value: 'pagou_somente_visita', label: 'Pagou somente a taxa', date: 'none', notes: false },
   { value: 'cliente_ausente', label: 'Cliente não estava em casa', date: 'optional', notes: false },
   { value: 'remarcado', label: 'Cliente remarcou', date: 'optional', notes: false },

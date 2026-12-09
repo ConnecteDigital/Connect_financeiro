@@ -8,7 +8,7 @@ import { getCalls, updateCall } from '@/lib/db/calls'
 import { getOriginLabel } from '@/lib/use-call-origins'
 import { useTenant } from '@/lib/tenant-context'
 import RetornoModal from '@/components/RetornoModal'
-import { useTecnicoQueue, compareQueue, callDay, callKind, finishedDay, CALL_KIND_STYLE, FINISHED_TABS } from '@/lib/tecnico-queue'
+import { useTecnicoQueue, compareQueue, callDay, callKind, finishedDay, outcomeTag, CALL_KIND_STYLE, FINISHED_TABS } from '@/lib/tecnico-queue'
 import { formatAddress } from '@/lib/address'
 import RodriguesDayBoard from '@/components/RodriguesDayBoard'
 import { ALL_CHANNELS, channelsFor } from '@/lib/channels'
@@ -661,6 +661,7 @@ export default function ChamadosPage() {
               <div className="divide-y divide-zinc-50">
                 {tecnicoFinished[finishedTab].map(c => {
                   const cfg = statusConfig[c.status]
+                  const tag = outcomeTag(c, visitsOf(c.id))
                   return (
                     <Link key={c.id} href={`/dashboard/chamados/${c.id}`}
                       className="flex items-center justify-between gap-2 px-4 py-3 hover:bg-zinc-50 transition">
@@ -668,7 +669,7 @@ export default function ChamadosPage() {
                         <p className="text-sm font-semibold text-zinc-800 truncate">{c.client?.name ?? c.contact_name ?? 'Sem identificação'}</p>
                         <p className="text-xs text-zinc-500 truncate mt-0.5">{[c.service_category, c.call_neighborhood].filter(Boolean).join(' · ')}</p>
                       </div>
-                      {cfg && <span className={`flex-shrink-0 px-2 py-0.5 rounded-full text-xs font-medium border ${cfg.color}`}>{cfg.label}</span>}
+                      {cfg && <span className={`flex-shrink-0 px-2 py-0.5 rounded-full text-xs font-medium border ${cfg.color}`}>{tag ?? cfg.label}</span>}
                     </Link>
                   )
                 })}
