@@ -183,7 +183,7 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
 
       {/* Mudar o resultado (recusado, orçamento, ou aprovado por engano) enquanto não tem OS */}
       {['orcamento', 'nao_aprovou', 'pagou_somente_visita', 'aprovado', 'retorno'].includes(call.status) && !so && (
-        <ChangeOutcome callId={call.id} status={call.status} onChanged={onChanged} />
+        <ChangeOutcome callId={call.id} status={call.status} reason={lastVisit?.outcome ?? null} onChanged={() => { setRev(r => r + 1); onChanged() }} />
       )}
 
       {/* Serviço que não foi fechado: relatório pro cliente / prestação de contas */}

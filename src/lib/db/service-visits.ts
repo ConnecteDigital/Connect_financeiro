@@ -82,7 +82,7 @@ export async function updateServiceVisit(id: string, values: { started_at?: stri
 
 // Técnico muda o resultado de um chamado já encerrado (orçamento →
 // aprovado, não aprovou por engano etc.)
-export async function tecnicoChangeOutcome(callId: string, status: 'aprovado' | 'orcamento' | 'nao_aprovou' | 'pagou_somente_visita' | 'agendado') {
+export async function tecnicoChangeOutcome(callId: string, status: 'aprovado' | 'orcamento' | 'nao_aprovou' | 'sem_conserto' | 'sem_defeito' | 'pagou_somente_visita' | 'agendado') {
   const supabase = createClient()
   const { data, error } = await supabase.rpc('tecnico_change_outcome', { p_call_id: callId, p_status: status })
   if (error) throw error
