@@ -134,7 +134,12 @@ export default function RodriguesDayBoard({ calls, day, blocks = [], onEditBlock
       const counts = Object.fromEntries(Object.keys(PHASE).map(k => [k, 0])) as Record<Phase, number>
       let revenue = 0
       for (const c of list) {
-        const vs = (byCall.get(c.id) ?? []).sort((a, b) => a.started_at.localeCompare(b.started_at))
+        // Só as visitas DESTE dia (ou a que está em andamento): chamado
+        // reagendado tem a visita do dia anterior, que não pode puxar o
+        // horário de hoje pra 00:00 — nesse caso vale o horário agendado
+        const vs = (byCall.get(c.id) ?? [])
+          .filter(v => !v.finished_at || localYmd(new Date(v.started_at)) === day)
+          .sort((a, b) => a.started_at.localeCompare(b.started_at))
         const open = vs.some(v => !v.finished_at)
         const phase = phaseOf(c, open)
         counts[phase]++
