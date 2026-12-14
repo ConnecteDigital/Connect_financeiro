@@ -1,7 +1,8 @@
 'use client'
 
 import { getTecnicoSignature } from '@/lib/db/signatures'
-import { loadServicePhotos, servicePhotosSince } from '@/lib/service-photos'
+import { servicePhotosSince } from '@/lib/service-photos'
+import ReportPhotoPicker, { useReportPhotos } from '@/components/ReportPhotoPicker'
 import { use, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, FileImage, FileText, Loader2 } from 'lucide-react'
@@ -25,8 +26,11 @@ export default function RelatorioAtendimentoPage({ params }: { params: Promise<{
   const [visits, setVisits] = useState<any[]>([])
   const [tecnico, setTecnico] = useState('')
   const [tecSignature, setTecSignature] = useState<string | null>(null)
-  // Fotos de como o técnico encontrou o aparelho (tiradas no atendimento)
-  const [photos, setPhotos] = useState<string[]>([])
+  // Fotos de como o técnico encontrou o aparelho (tiradas no atendimento):
+  // só entram as marcadas em "Fotos no documento"
+  const [photosSince, setPhotosSince] = useState<string | null | undefined>(undefined)
+  const reportPhotos = useReportPhotos(id, photosSince, true)
+  const photos = reportPhotos.photos
   const [loading, setLoading] = useState(true)
   const docRef = useRef<HTMLDivElement>(null)
 
@@ -39,7 +43,7 @@ export default function RelatorioAtendimentoPage({ params }: { params: Promise<{
           setTecnico(data?.name ?? '')
           getTecnicoSignature(c.technician_id).then(setTecSignature)
         }
-        loadServicePhotos(id, servicePhotosSince(v, null)).then(setPhotos).catch(() => {})
+        setPhotosSince(servicePhotosSince(v, null))
       })
       .catch(console.error)
       .finally(() => setLoading(false))
@@ -72,6 +76,8 @@ export default function RelatorioAtendimentoPage({ params }: { params: Promise<{
           <ArrowLeft className="w-4 h-4" /> Voltar
         </Link>
       </div>
+
+      <ReportPhotoPicker {...reportPhotos} />
 
       <div className="max-w-3xl mx-auto">
         <ScaledSheet width={DOC_WIDTH}><RodriguesDocument {...doc} /></ScaledSheet>

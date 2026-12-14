@@ -3,7 +3,8 @@
 import SignaturePad from '@/components/SignaturePad'
 import { getOsSignature, saveOsSignature, deleteOsSignature, getTecnicoSignature, type OsSignature } from '@/lib/db/signatures'
 import { getCallVisits } from '@/lib/db/service-visits'
-import { loadServicePhotos, servicePhotosSince } from '@/lib/service-photos'
+import { servicePhotosSince } from '@/lib/service-photos'
+import ReportPhotoPicker, { useReportPhotos } from '@/components/ReportPhotoPicker'
 import { useEffect, useState, useRef } from 'react'
 import { use } from 'react'
 import Link from 'next/link'
@@ -38,19 +39,19 @@ function ImprimirContent({ id }: { id: string }) {
   const isSheet = docKind !== 'certificado'
   const kindLabel = OS_DOC_KINDS.find(k => k.key === docKind)?.label ?? 'Ordem de Serviço'
   const docRef = useRef<HTMLDivElement>(null)
-  // Fotos anexadas ao chamado, já baixadas (pra entrar no PDF)
-  const [photos, setPhotos] = useState<string[]>([])
-  // Só as fotos do serviço: as que o gestor anexou ao agendar ficam de fora
+  // Fotos do serviço (as que o gestor anexou ao agendar ficam de fora). Só
+  // entram no documento as que forem marcadas na faixa "Fotos no documento".
   const soCreatedAt: string | undefined = call?.service_orders?.[0]?.created_at
+  const [photosSince, setPhotosSince] = useState<string | null | undefined>(undefined)
   useEffect(() => {
     if (!isRodrigues || !id || !call) return
     let alive = true
     getCallVisits(id).catch(() => [] as any[])
-      .then(visits => loadServicePhotos(id, servicePhotosSince(visits, soCreatedAt)))
-      .then(urls => { if (alive) setPhotos(urls) })
-      .catch(() => {})
+      .then(visits => { if (alive) setPhotosSince(servicePhotosSince(visits, soCreatedAt)) })
     return () => { alive = false }
   }, [id, isRodrigues, call, soCreatedAt])
+  const reportPhotos = useReportPhotos(id, photosSince, isRodrigues)
+  const photos = reportPhotos.photos
   const osNum = call?.service_orders?.[0]?.os_number ?? 'OS'
   // Rodrigues: assinatura do cliente (feita com o dedo, na hora) — sai na OS e no certificado
   const soId: string | undefined = call?.service_orders?.[0]?.id
@@ -271,6 +272,8 @@ function ImprimirContent({ id }: { id: string }) {
         <SignaturePad title="Assinatura do cliente" onClose={() => setSigning(false)} onSave={saveSignature}
           subtitle={undefined} />
       )}
+
+      {isRodrigues && docKind !== 'certificado' && <ReportPhotoPicker {...reportPhotos} />}
 
       {isRodrigues && docKind !== 'certificado' ? (
         <>
