@@ -287,6 +287,13 @@ export default function ShopOrderEditor({ order, initialKind = 'servico', initia
       <Block title={sale ? 'Produto vendido' : 'Pedido'}>
         {!sale && <Row icon={Wrench} label="Serviços" value={v.services.length ? fmt(linesTotal(v.services)) : undefined} onAdd={() => setModal('servico')}>{lines('services')}</Row>}
         <Row icon={Package} label={sale ? 'Produtos' : 'Peças'} value={v.parts.length ? fmt(linesTotal(v.parts)) : undefined} onAdd={() => setModal('peca')}>{lines('parts')}</Row>
+        {/* Mesmo cliente levou mais de um produto: tudo na mesma venda (um PDF só, com a garantia de cada um) */}
+        {sale && v.parts.length > 0 && (
+          <button type="button" onClick={() => setModal('peca')}
+            className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold border border-dashed border-emerald-300 bg-emerald-50 text-emerald-700">
+            <Plus className="w-4 h-4" /> O cliente levou mais alguma coisa? Adicionar produto
+          </button>
+        )}
         <Money label="Desconto" icon={Percent} value={v.discount} onChange={n => set({ discount: n })} negative />
         <Money label="Taxa de entrega" icon={Truck} value={v.delivery_fee} onChange={n => set({ delivery_fee: n })} />
         {!sale && <Money label="Frete" icon={Truck} value={v.freight} onChange={n => set({ freight: n })} />}

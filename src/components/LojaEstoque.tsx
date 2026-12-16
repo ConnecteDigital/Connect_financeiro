@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Plus, Search, X, Pencil, Trash2, ShoppingCart, PackagePlus, Package, Refrigerator, Share2 } from 'lucide-react'
+import { Plus, Search, X, Pencil, Trash2, ShoppingCart, PackagePlus, Package, Refrigerator, Share2, FileText, ChevronRight } from 'lucide-react'
+import { getShopOrders, isSale, orderNumber } from '@/lib/db/shop-orders'
 import { useTenant } from '@/lib/tenant-context'
 import { ptDate } from '@/lib/period'
 import { getLojaItems, deleteLojaItem, mediaUrl, lojaErrorMessage, itemCostTotal, costsTotal, EQUIPMENT_TYPES, type LojaItem, type ItemKind } from '@/lib/db/loja'
@@ -12,7 +13,13 @@ import { toastSuccess, toastError } from '@/components/Toast'
 const fmt = (v: number) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-// Estoque da conta Loja: equipamentos e peças, com Vendi / Chegou em cada item
+interface SoldLine {
+  key: string; orderId: string; number: string; date: string; client: string; description: string; details: string | null
+  price: number; quantity: number; stockItemId: string | null; guarantee: string | null
+}
+
+// Estoque da conta Loja: equipamentos e peças, com Vendi / Chegou em cada item.
+// Equipamento vendido (0 un.) sai da lista e vai pra aba "Vendidos".
 export default function LojaEstoque() {
   const [items, setItems] = useState<LojaItem[] | null>(null)
   const [kind, setKind] = useState<ItemKind>('maquina')
@@ -36,7 +43,30 @@ export default function LojaEstoque() {
   const load = () => getLojaItems().then(l => { setItems(l); setLoadError('') }).catch(e => { console.error(e); setItems([]); setLoadError(lojaErrorMessage(e, 'Não foi possível carregar o estoque.')) })
   useEffect(() => { load() }, [])
 
-  const list = (items ?? []).filter(i => i.kind === kind && norm([i.name, i.equipment_type, i.brand, i.model, i.serial_number].filter(Boolean).join(' ')).includes(norm(query.trim())))
+  // Equipamentos: "Disponíveis" (com unidade no estoque) ou "Vendidos" (das
+  // vendas: data, comprador e o documento pra reenviar ao cliente)
+  const [view, setView] = useState<'disponiveis' | 'vendidos'>('disponiveis')
+  const [sold, setSold] = useState<SoldLine[] | null>(null)
+  useEffect(() => {
+    getShopOrders().then(orders => {
+      const rows: SoldLine[] = []
+      for (const o of orders) {
+        if (!isSale(o) || o.status === 'cancelado') continue
+        for (const [idx, p] of (o.parts ?? []).entries()) {
+          rows.push({ key: `${o.id}-${idx}`, orderId: o.id, number: orderNumber(o), date: o.created_at, client: o.client_name, description: p.description, details: p.details ?? null,
+            price: Number(p.unit_price || 0) * Number(p.quantity || 1), quantity: Number(p.quantity || 1), stockItemId: p.stock_item_id ?? null, guarantee: p.guarantee ?? null })
+        }
+      }
+      setSold(rows.sort((a, b) => String(b.date).localeCompare(String(a.date))))
+    }).catch(e => { console.error(e); setSold([]) })
+  }, [])
+  const kindOfItem = (id: string | null) => (items ?? []).find(i => i.id === id)?.kind
+  // Vendidos dos equipamentos: linha ligada a um equipamento do estoque (ou produto digitado à mão)
+  const soldList = (sold ?? []).filter(r => (kindOfItem(r.stockItemId) ?? 'maquina') === 'maquina'
+    && norm([r.description, r.details, r.client].filter(Boolean).join(' ')).includes(norm(query.trim())))
+  const showSold = kind === 'maquina' && view === 'vendidos'
+
+  const list = (items ?? []).filter(i => i.kind === kind && (kind !== 'maquina' || i.quantity > 0) && norm([i.name, i.equipment_type, i.brand, i.model, i.serial_number].filter(Boolean).join(' ')).includes(norm(query.trim())))
   // Tipos de equipamento que a loja criou (além dos que já vêm prontos)
   const customTypes = Array.from(new Set((items ?? []).map(i => i.equipment_type ?? '').filter(t => t && !EQUIPMENT_TYPES.includes(t))))
   const of = (k: ItemKind) => (items ?? []).filter(i => i.kind === k)
@@ -75,7 +105,7 @@ export default function LojaEstoque() {
       <div className="grid grid-cols-2 gap-2">
         {([['maquina', 'Equipamentos', Refrigerator], ['peca', 'Peças', Package]] as const).map(([k, l, Icon]) => {
           const active = kind === k
-          const all = of(k)
+          const all = k === 'maquina' ? of(k).filter(i => i.quantity > 0) : of(k)
           return (
             <button key={k} type="button" onClick={() => setKind(k)}
               className={`text-left rounded-2xl border px-4 py-3 transition ${active ? 'bg-white shadow-sm' : 'bg-white/70 border-zinc-100'}`}
@@ -95,14 +125,50 @@ export default function LojaEstoque() {
         {query && <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-zinc-400"><X className="w-4 h-4" /></button>}
       </div>
 
-      {/* Lista (mesmo jeito do estoque do técnico): nome, valores, quantidade, editar e excluir */}
-      {items === null ? (
+      {/* Equipamentos: disponíveis | vendidos */}
+      {kind === 'maquina' && (
+        <div className="flex bg-zinc-100 rounded-xl p-1">
+          {([['disponiveis', `Disponíveis (${of('maquina').filter(i => i.quantity > 0).length})`], ['vendidos', `Vendidos${sold ? ` (${(sold ?? []).filter(r => (kindOfItem(r.stockItemId) ?? 'maquina') === 'maquina').length})` : ''}`]] as const).map(([v, l]) => (
+            <button key={v} type="button" onClick={() => setView(v)}
+              className={`flex-1 py-2 rounded-lg text-sm font-semibold transition ${view === v ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{l}</button>
+          ))}
+        </div>
+      )}
+
+      {showSold ? (
+        <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 border-b border-zinc-100">
+            <p className="text-sm font-semibold text-zinc-700">Equipamentos vendidos <span className="text-xs font-normal text-zinc-400">({soldList.length})</span></p>
+            <p className="text-[11px] text-zinc-400">Toque pra abrir a venda e reenviar o documento (com a garantia) ao cliente</p>
+          </div>
+          {sold === null ? (
+            <div className="p-4 space-y-2">{[...Array(2)].map((_, i) => <div key={i} className="h-12 bg-zinc-100 rounded-xl animate-pulse" />)}</div>
+          ) : soldList.length === 0 ? (
+            <p className="px-4 py-8 text-center text-sm text-zinc-400">{query ? 'Nada encontrado' : 'Nenhum equipamento vendido ainda'}</p>
+          ) : (
+            <div className="divide-y divide-zinc-50">
+              {soldList.map(r => (
+                <Link key={r.key} href={`/dashboard/pedidos/${r.orderId}`} className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 transition">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-zinc-800 break-words">{r.quantity > 1 ? `${r.quantity}x ` : ''}{r.description}</p>
+                    {r.details && <p className="text-xs text-zinc-500 truncate">{r.details}</p>}
+                    <p className="text-xs text-zinc-500 truncate">Vendido em {ptDate(ymdOf(r.date))} · {r.client || 'Cliente'}</p>
+                    <p className="text-[11px] text-zinc-400 flex items-center gap-1"><FileText className="w-3 h-3" /> Venda n. {r.number}{r.guarantee ? ` · garantia ${r.guarantee}` : ''}</p>
+                  </div>
+                  <span className="text-sm font-bold text-emerald-600 flex-shrink-0">{fmt(r.price)}</span>
+                  <ChevronRight className="w-4 h-4 text-zinc-300 flex-shrink-0" />
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : items === null ? (
         <div className="space-y-2">{[...Array(3)].map((_, i) => <div key={i} className="h-16 bg-zinc-100 rounded-2xl animate-pulse" />)}</div>
       ) : (
         <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-100">
             <p className="text-sm font-semibold text-zinc-700">
-              {kind === 'maquina' ? 'Equipamentos' : 'Peças'} <span className="text-xs font-normal text-zinc-400">({query ? `${list.length} de ${of(kind).length}` : of(kind).length})</span>
+              {kind === 'maquina' ? 'Equipamentos disponíveis' : 'Peças'} <span className="text-xs font-normal text-zinc-400">({list.length})</span>
             </p>
             <button type="button" onClick={() => setForm({ item: null })}
               className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition"
@@ -111,7 +177,7 @@ export default function LojaEstoque() {
             </button>
           </div>
           {list.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-zinc-400">{query ? 'Nada encontrado' : kind === 'maquina' ? 'Nenhum equipamento cadastrado' : 'Nenhuma peça cadastrada'}</p>
+            <p className="px-4 py-8 text-center text-sm text-zinc-400">{query ? 'Nada encontrado' : kind === 'maquina' ? 'Nenhum equipamento disponível' : 'Nenhuma peça cadastrada'}</p>
           ) : (
             <div className="divide-y divide-zinc-50">
               {list.map(i => {
