@@ -166,6 +166,9 @@ function PurchaseForm({ purchase, stock, suppliers, onClose, onSaved }: {
   onSaved: (msg: string) => void
 }) {
   const [stockId, setStockId] = useState(purchase?.stock_item_id ?? '')
+  // Busca da peça no estoque (a lista é grande: digita parte do nome)
+  const [stockQuery, setStockQuery] = useState('')
+  const stockMatches = stockQuery.trim() ? stock.filter(x => norm(`${x.name} ${x.owner}`).includes(norm(stockQuery.trim()))) : []
   const [name, setName] = useState(purchase?.item_name ?? '')
   const [code, setCode] = useState(purchase?.part_code ?? '')
   const [quantity, setQuantity] = useState(String(purchase?.quantity ?? 1))
@@ -216,10 +219,36 @@ function PurchaseForm({ purchase, stock, suppliers, onClose, onSaved }: {
     <Sheet title={purchase ? 'Editar compra' : 'Nova compra de peça'} onClose={onClose}>
       {stock.length > 0 && (
         <Field label="Peça do estoque (opcional)">
-          <select value={stockId} onChange={e => pickStock(e.target.value)} className={input}>
-            <option value="">— Digitar o nome —</option>
-            {stock.map(s => <option key={s.id} value={s.id}>{s.name} · {s.owner}</option>)}
-          </select>
+          {stockId ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-zinc-50 border border-zinc-200 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-zinc-800 truncate">{stock.find(x => x.id === stockId)?.name}</p>
+                <p className="text-xs text-zinc-500">{stock.find(x => x.id === stockId)?.owner}</p>
+              </div>
+              <button type="button" onClick={() => { pickStock(''); setStockQuery('') }} className="text-xs font-semibold flex-shrink-0" style={{ color: 'var(--primary)' }}>Trocar</button>
+            </div>
+          ) : (
+            <>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+                <input type="search" value={stockQuery} onChange={e => setStockQuery(e.target.value)}
+                  placeholder="Buscar peça do estoque..." className={`${input} pl-9`} />
+              </div>
+              {stockQuery.trim() && (
+                <div className="mt-1.5 max-h-56 overflow-y-auto rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-50">
+                  {stockMatches.length === 0 ? (
+                    <p className="px-3 py-3 text-xs text-zinc-400 text-center">Nenhuma peça com esse nome. Digite o nome no campo abaixo.</p>
+                  ) : stockMatches.slice(0, 40).map(x => (
+                    <button key={x.id} type="button" onClick={() => { pickStock(x.id); setStockQuery('') }}
+                      className="w-full text-left px-3 py-2.5 hover:bg-zinc-50">
+                      <p className="text-sm text-zinc-800">{x.name}</p>
+                      <p className="text-[11px] text-zinc-500">{x.owner}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </Field>
       )}
       <Field label="Peça *"><input value={name} onChange={e => setName(e.target.value)} className={input} placeholder="Ex: Motor ventilador Brastemp" /></Field>
