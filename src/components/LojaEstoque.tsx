@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Plus, Search, X, Pencil, Trash2, ShoppingCart, PackagePlus, Package, Refrigerator, Share2, FileText, ChevronRight } from 'lucide-react'
+import { Plus, Search, X, Pencil, Trash2, ShoppingCart, PackagePlus, Package, Refrigerator, Share2, FileText, ChevronRight, Receipt } from 'lucide-react'
 import { getShopOrders, isSale, orderNumber } from '@/lib/db/shop-orders'
 import { useTenant } from '@/lib/tenant-context'
 import { ptDate } from '@/lib/period'
@@ -91,12 +91,19 @@ export default function LojaEstoque() {
           <p className="text-sm text-zinc-500">Equipamentos e peças da loja</p>
           {items && items.length > 0 && <p className="text-sm text-zinc-700 mt-0.5">Total em estoque: <b>{fmt(stockValue(items))}</b></p>}
         </div>
-        {vitrineOn && tenant && (
-          <button type="button" onClick={() => shareLink(`/vitrine/${tenant.slug}`, 'Produtos disponíveis')}
-            className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2.5 rounded-xl bg-emerald-500 text-white flex-shrink-0">
-            <Share2 className="w-4 h-4" /> Vitrine
-          </button>
-        )}
+        <div className="flex flex-col items-end gap-2 flex-shrink-0">
+          {vitrineOn && tenant && (
+            <button type="button" onClick={() => shareLink(`/vitrine/${tenant.slug}`, 'Produtos disponíveis')}
+              className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2.5 rounded-xl bg-emerald-500 text-white">
+              <Share2 className="w-4 h-4" /> Vitrine
+            </button>
+          )}
+          {tenant?.call_form_config?.part_purchases === true && (
+            <Link href="/dashboard/compras" className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2.5 rounded-xl bg-sky-500 text-white">
+              <Receipt className="w-4 h-4" /> Compras e notas
+            </Link>
+          )}
+        </div>
       </div>
 
       {loadError && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{loadError}</p>}

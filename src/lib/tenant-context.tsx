@@ -47,6 +47,8 @@ export interface Tenant {
     visit_fee_commission?: boolean  // técnico ganha comissão sobre a taxa de visita (Eletromark) — lançado pelo banco (v44)
     /** Rodrigues: técnico troca o próprio nome e e-mail em Ajustes */
     account_self_edit?: boolean
+    /** Rodrigues: registro de compras de peças (nota e garantia do fornecedor) — migration_v60 */
+    part_purchases?: boolean
     appliance_types?: string[]                           // aparelhos do chamado (padrão = lista completa)
   } | null
 }

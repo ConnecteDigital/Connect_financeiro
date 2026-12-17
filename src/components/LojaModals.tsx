@@ -7,6 +7,8 @@ import Portal from '@/components/Portal'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X, Loader2, Search, Plus, Camera, Video, Paperclip, Play, Send, Download } from 'lucide-react'
 import { localYmd } from '@/lib/tecnico-queue'
+import { useTenant } from '@/lib/tenant-context'
+import { savePurchase, savePurchaseFiles, warrantyOf } from '@/lib/db/part-purchases'
 import { receiveItem, saveLojaItem, saveLojaMedia, saveLojaCosts, mediaUrl, isVideoFile, lojaErrorMessage, kindLabel, costKindLabel, COST_KINDS, EQUIPMENT_TYPES, type LojaItem, type LojaMedia, type LojaCost, type CostKind, type ItemKind } from '@/lib/db/loja'
 
 const fmt = (v: number) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
@@ -35,7 +37,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   )
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <div><label className="block text-xs font-medium text-zinc-500 mb-1.5">{label}</label>{children}</div>
 }
 
@@ -437,8 +439,16 @@ export function ItemPicker({ items, onPick }: { items: LojaItem[]; onPick: (i: L
 }
 
 // Chegou mercadoria
-export function ReceiveModal({ item, items, onClose, onSaved }: { item?: LojaItem | null; items?: LojaItem[]; onClose: () => void; onSaved: () => void }) {
+export function ReceiveModal({ item, items, onClose, onSaved }: { item?: LojaItem | null; items?: LojaItem[]; onClose: () => void; onSaved: (warning?: string) => void }) {
   const [picked, setPicked] = useState<LojaItem | null>(item ?? null)
+  // Rodrigues: a compra vai também pro "Compras e notas" (nota e garantia do fornecedor)
+  const { tenant } = useTenant()
+  const withPurchase = tenant?.call_form_config?.part_purchases === true
+  const [invoice, setInvoice] = useState('')
+  const [code, setCode] = useState('')
+  const [days, setDays] = useState(90)
+  const [notaFiles, setNotaFiles] = useState<File[]>([])
+  const notaRef = useRef<HTMLInputElement>(null)
   const [quantity, setQuantity] = useState('1')
   const [cost, setCost] = useState(item?.unit_value ? String(item.unit_value) : '')
   const [date, setDate] = useState(localYmd())
@@ -454,6 +464,20 @@ export function ReceiveModal({ item, items, onClose, onSaved }: { item?: LojaIte
     setBusy(true); setError('')
     try {
       await receiveItem(picked, { quantity: qty, unitCost: Number(cost) || 0, date, launchExpense: launch, paid, supplier: supplier.trim() })
+      if (withPurchase) {
+        try {
+          const id = await savePurchase({
+            stock_item_id: picked.id, item_name: [picked.name, picked.brand, picked.model].filter(Boolean).join(' '),
+            part_code: code, quantity: qty, unit_cost: Number(cost) || 0, purchase_date: date, supplier,
+            invoice_number: invoice, guarantee_days: days, notes: null,
+          })
+          if (notaFiles.length) await savePurchaseFiles(id, [], [], notaFiles)
+        } catch (e) {
+          console.error(e)
+          onSaved('O estoque foi atualizado, mas a nota não foi salva em "Compras e notas". Registre por lá.')
+          return
+        }
+      }
       onSaved()
     } catch (e) { console.error(e); setError(lojaErrorMessage(e, 'Não foi possível registrar.')) }
     finally { setBusy(false) }
@@ -478,6 +502,31 @@ export function ReceiveModal({ item, items, onClose, onSaved }: { item?: LojaIte
             <Field label="Data"><input type="date" value={date} onChange={e => setDate(e.target.value)} className={input} /></Field>
             <Field label="Fornecedor (opcional)"><input value={supplier} onChange={e => setSupplier(e.target.value)} className={input} /></Field>
           </div>
+          {withPurchase && (
+            <div className="rounded-xl border border-sky-100 bg-sky-50/50 p-3 space-y-3">
+              <p className="text-xs font-semibold text-sky-800">Nota e garantia (fica em &quot;Compras e notas&quot;)</p>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Nº da nota"><input value={invoice} onChange={e => setInvoice(e.target.value)} className={input} inputMode="numeric" /></Field>
+                <Field label="Código da peça"><input value={code} onChange={e => setCode(e.target.value)} className={`${input} font-mono`} autoCapitalize="characters" /></Field>
+              </div>
+              <Field label="Garantia do fornecedor">
+                <div className="flex flex-wrap gap-1.5">
+                  {([[30, '30 dias'], [60, '60 dias'], [90, '90 dias'], [180, '6 meses'], [365, '1 ano']] as const).map(([d, l]) => (
+                    <button key={d} type="button" onClick={() => setDays(d)}
+                      className={`text-xs font-semibold px-3 py-2 rounded-xl border ${days === d ? 'text-white border-transparent' : 'bg-white text-zinc-600 border-zinc-200'}`}
+                      style={days === d ? { background: 'var(--primary)' } : {}}>{l}</button>
+                  ))}
+                </div>
+                <p className="text-xs text-zinc-500 mt-1">Vale até {warrantyOf({ purchase_date: date || localYmd(), guarantee_days: days }).until.split('-').reverse().join('/')}</p>
+              </Field>
+              <div>
+                <button type="button" onClick={() => notaRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-white border border-zinc-200 text-zinc-600">
+                  <Paperclip className="w-4 h-4" /> {notaFiles.length ? `${notaFiles.length} arquivo${notaFiles.length > 1 ? 's' : ''} da nota` : 'Anexar nota (foto ou PDF)'}
+                </button>
+                <input ref={notaRef} type="file" accept="image/*,application/pdf,.pdf" multiple className="hidden" onChange={e => { const l = Array.from(e.target.files ?? []); setNotaFiles(p => [...p, ...l]); e.target.value = '' }} />
+              </div>
+            </div>
+          )}
           <label className="flex items-center gap-3 p-3 border border-zinc-200 rounded-xl cursor-pointer">
             <input type="checkbox" checked={launch} onChange={e => setLaunch(e.target.checked)} className="w-5 h-5 accent-orange-500" />
             <span className="text-sm text-zinc-700">Lançar a compra como saída no Financeiro</span>

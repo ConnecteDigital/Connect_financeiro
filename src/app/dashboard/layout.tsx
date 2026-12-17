@@ -41,6 +41,8 @@ const ESTOQUE_NAV_ITEM = { href: '/dashboard/estoque', label: 'Estoque', icon: P
 const TEMPO_NAV_ITEM = { href: '/dashboard/tempo-servico', label: 'Tempo de Serviço', icon: Timer }
 // Galeria dos termos de garantia que os técnicos fotografam (Eletromark)
 const GARANTIAS_NAV_ITEM = { href: '/dashboard/garantias', label: 'Termos de garantia', icon: ShieldCheck }
+// Compras de peças (Rodrigues): aberta pelo botão do Estoque; só pro título do topo
+const COMPRAS_NAV_ITEM = { href: '/dashboard/compras', label: 'Compras e notas', icon: ShieldCheck }
 const withGarantias = (tenant: any) => tenant?.call_form_config?.warranty_gallery === true ? [GARANTIAS_NAV_ITEM] : []
 
 // Nav restrita pro login de técnico (Rodrigues Refrigeração) — sem
@@ -373,7 +375,7 @@ function MobileHeader({ visible, theme, onToggleTheme }: { visible: boolean; the
   const { tenant, isTecnico } = useTenant()
   const pathname = usePathname()
 
-  const currentPage = [...(isLojaMode(tenant) ? lojaNav : []), ...allNav, ...tecnicoNav, ESTOQUE_NAV_ITEM, TEMPO_NAV_ITEM, GARANTIAS_NAV_ITEM, CONTA_NAV_ITEM].find(n =>
+  const currentPage = [...(isLojaMode(tenant) ? lojaNav : []), ...allNav, ...tecnicoNav, ESTOQUE_NAV_ITEM, TEMPO_NAV_ITEM, GARANTIAS_NAV_ITEM, COMPRAS_NAV_ITEM, CONTA_NAV_ITEM].find(n =>
     n.href === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(n.href)
   )
 

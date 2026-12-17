@@ -8,7 +8,7 @@ import { getLojaItems, getLojaSummary, type LojaItem, type LojaSummary } from '@
 import { periodOf, ptDate, type PeriodMode } from '@/lib/period'
 import PeriodNav from '@/components/PeriodNav'
 import { ReceiveModal, ExpenseQuickModal } from '@/components/LojaModals'
-import { toastSuccess } from '@/components/Toast'
+import { toastSuccess, toastError } from '@/components/Toast'
 import { greeting } from '@/lib/greeting'
 import { getShopOrders, orderNumber, isSale, ALL_ORDER_STATUSES, CLOSED_STATUSES, type ShopOrder } from '@/lib/db/shop-orders'
 import { localYmd } from '@/lib/tecnico-queue'
@@ -181,7 +181,7 @@ export default function LojaHome() {
       </div>
 
       {modal === 'expense' && <ExpenseQuickModal onClose={() => setModal(null)} onSaved={() => { setModal(null); toastSuccess('Gasto lançado!'); load() }} />}
-      {modal === 'receive' && <ReceiveModal items={items} onClose={() => setModal(null)} onSaved={() => { setModal(null); toastSuccess('Estoque atualizado!'); load() }} />}
+      {modal === 'receive' && <ReceiveModal items={items} onClose={() => setModal(null)} onSaved={w => { setModal(null); if (w) toastError(w); else toastSuccess('Estoque atualizado!'); load() }} />}
     </div>
   )
 }

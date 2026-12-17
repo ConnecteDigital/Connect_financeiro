@@ -6,7 +6,7 @@ export function isLojaMode(tenant: { call_form_config?: any } | null | undefined
 
 export const LOJA_CATEGORIES = ['Compra de mercadoria', 'Peças', 'Aluguel', 'Energia', 'Água', 'Internet', 'Funcionários', 'Transporte', 'Marketing', 'Impostos', 'Manutenção', 'Taxa Maquininha', 'Repasse de revenda', 'Outros']
 
-export const LOJA_ALLOWED_PREFIXES = ['/dashboard/pedidos', '/dashboard/orcamentos', '/dashboard/estoque', '/dashboard/financeiro', '/dashboard/configuracoes']
+export const LOJA_ALLOWED_PREFIXES = ['/dashboard/pedidos', '/dashboard/orcamentos', '/dashboard/estoque', '/dashboard/compras', '/dashboard/financeiro', '/dashboard/configuracoes']
 
 // Orçamento no modelo da Rodrigues (cabeçalho, campos de aparelho, PDF):
 // a conta principal (rodrigues_custom) e a conta Loja

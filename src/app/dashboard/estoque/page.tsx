@@ -2,7 +2,8 @@
 
 import MoneyInput from '@/components/MoneyInput'
 import { useEffect, useState } from 'react'
-import { Package, Plus, Trash2, Pencil, X, Check, Search } from 'lucide-react'
+import { Package, Plus, Trash2, Pencil, X, Check, Search, Receipt } from 'lucide-react'
+import Link from 'next/link'
 import { useTenant } from '@/lib/tenant-context'
 import { getStockItems, createStockItem, updateStockItem, deleteStockItem } from '@/lib/db/stock'
 import { getAuxiliaries } from '@/lib/db/auxiliaries'
@@ -263,9 +264,16 @@ export default function EstoquePage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-zinc-900">Controle de Estoque</h1>
-        <p className="text-zinc-500 text-sm mt-0.5">Peças da loja e de cada técnico</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-zinc-900">Controle de Estoque</h1>
+          <p className="text-zinc-500 text-sm mt-0.5">Peças da loja e de cada técnico</p>
+        </div>
+        {tenant?.call_form_config?.part_purchases === true && (
+          <Link href="/dashboard/compras" className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2.5 rounded-xl bg-sky-500 text-white flex-shrink-0">
+            <Receipt className="w-4 h-4" /> Compras e notas
+          </Link>
+        )}
       </div>
 
       <div className="flex bg-zinc-100 rounded-xl p-1">
