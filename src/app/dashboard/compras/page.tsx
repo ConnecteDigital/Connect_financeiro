@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Plus, Search, X, Pencil, Trash2, FileText, Camera, Paperclip, ShieldCheck, ShieldOff, Loader2, Receipt } from 'lucide-react'
+import { ArrowLeft, Plus, Search, X, Pencil, Trash2, FileText, Camera, Paperclip, ShieldCheck, ShieldOff, Loader2, Receipt, Wrench } from 'lucide-react'
 import { useTenant } from '@/lib/tenant-context'
 import { ptDate } from '@/lib/period'
 import { getStockItems, adjustStockQuantity } from '@/lib/db/stock'
@@ -11,9 +11,10 @@ import MoneyInput from '@/components/MoneyInput'
 import { Sheet, Field, input } from '@/components/LojaModals'
 import { toastSuccess, toastError } from '@/components/Toast'
 import {
-  getPurchases, savePurchase, savePurchaseFiles, deletePurchase, purchaseFileUrl, purchaseErrorMessage, warrantyOf,
-  type PartPurchase, type PurchaseFile,
+  getPurchases, savePurchase, savePurchaseFiles, deletePurchase, purchaseFileUrl, purchaseErrorMessage, warrantyOf, getInstalledParts,
+  type PartPurchase, type PurchaseFile, type InstalledPart,
 } from '@/lib/db/part-purchases'
+import { splitCodes } from '@/lib/part-codes'
 
 const fmt = (v: number) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -33,6 +34,8 @@ export default function ComprasPage() {
   const [filter, setFilter] = useState<'todas' | 'garantia' | 'vencidas'>('todas')
   const [form, setForm] = useState<{ purchase: PartPurchase | null } | null>(null)
   const [stock, setStock] = useState<StockOption[]>([])
+  // Peças instaladas nos serviços com o código digitado pelo técnico
+  const [installed, setInstalled] = useState<InstalledPart[]>([])
 
   const load = () => getPurchases().then(l => { setList(l); setError('') })
     .catch(e => { console.error(e); setList([]); setError(purchaseErrorMessage(e, 'Não foi possível carregar as compras.')) })
@@ -40,6 +43,7 @@ export default function ComprasPage() {
   useEffect(() => {
     if (!enabled) return
     load()
+    getInstalledParts().then(setInstalled).catch(() => {})
     Promise.all([getStockItems(), getAuxiliaries().catch(() => [])]).then(([items, auxs]) => {
       const auxName = (id: string | null) => id ? ((auxs as any[]).find(a => a.id === id)?.name ?? 'Técnico') : 'Estoque da empresa'
       setStock((items as any[]).map(i => ({ id: i.id, name: i.name, owner: auxName(i.auxiliary_id), unit_value: Number(i.unit_value || 0) }))
@@ -56,6 +60,12 @@ export default function ComprasPage() {
     return !q || norm([p.item_name, p.part_code, p.supplier, p.invoice_number, p.notes].filter(Boolean).join(' ')).includes(q)
   })
   const activeCount = (list ?? []).filter(p => warrantyOf(p).active).length
+  // Onde a peça com esse código foi instalada
+  const installsOf = (code: string | null) => {
+    const codes = splitCodes(code).map(norm)
+    return codes.length ? installed.filter(i => splitCodes(i.part_code).some(c => codes.includes(norm(c)))) : []
+  }
+  const installedShown = q ? installed.filter(i => norm(`${i.part_code} ${i.item_name} ${i.client}`).includes(q)) : []
 
   async function remove(p: PartPurchase) {
     if (!confirm(`Apagar a compra de "${p.item_name}"${p.invoice_number ? ` (nota ${p.invoice_number})` : ''}? A nota anexada também é apagada.`)) return
@@ -99,6 +109,18 @@ export default function ComprasPage() {
         ))}
       </div>
 
+      {/* Busca: a peça instalada no cliente (código digitado pelo técnico) */}
+      {installedShown.length > 0 && (
+        <div className="bg-white rounded-2xl border border-violet-100 shadow-sm overflow-hidden">
+          <p className="px-4 py-2.5 text-sm font-semibold text-violet-800 bg-violet-50 border-b border-violet-100 flex items-center gap-1.5">
+            <Wrench className="w-4 h-4" /> Instalada no cliente ({installedShown.length})
+          </p>
+          <div className="divide-y divide-zinc-50">
+            {installedShown.slice(0, 30).map(i => <InstallRow key={i.id} i={i} />)}
+          </div>
+        </div>
+      )}
+
       {list === null ? (
         <div className="space-y-2">{[...Array(3)].map((_, i) => <div key={i} className="h-24 bg-zinc-100 rounded-2xl animate-pulse" />)}</div>
       ) : shown.length === 0 ? (
@@ -134,6 +156,12 @@ export default function ComprasPage() {
                   {w.active ? `Na garantia até ${ptDate(w.until)} (${w.daysLeft === 0 ? 'último dia' : `faltam ${w.daysLeft} dia${w.daysLeft !== 1 ? 's' : ''}`})` : `Garantia vencida em ${ptDate(w.until)}`}
                 </p>
                 {p.notes && <p className="text-xs text-zinc-500 whitespace-pre-line">{p.notes}</p>}
+                {installsOf(p.part_code).length > 0 && (
+                  <div className="rounded-xl bg-violet-50 border border-violet-100 overflow-hidden">
+                    <p className="px-3 pt-2 text-[11px] font-semibold text-violet-800 uppercase tracking-wide">Instalada em</p>
+                    {installsOf(p.part_code).map(i => <InstallRow key={i.id} i={i} compact />)}
+                  </div>
+                )}
                 {p.files.length > 0 ? (
                   <div className="flex flex-wrap gap-2 pt-0.5">
                     {p.files.map(f => (
@@ -156,6 +184,23 @@ export default function ComprasPage() {
         onClose={() => setForm(null)} onSaved={msg => { setForm(null); toastSuccess(msg); load() }} />}
     </div>
   )
+}
+
+function InstallRow({ i, compact = false }: { i: InstalledPart; compact?: boolean }) {
+  const body = (
+    <>
+      <p className={`${compact ? 'text-xs' : 'text-sm'} font-medium text-zinc-800`}>
+        {i.client}{i.osNumber ? <span className="text-zinc-500 font-normal"> · {i.osNumber}</span> : null}
+      </p>
+      <p className="text-xs text-zinc-500">
+        {i.quantity > 1 ? `${i.quantity}x ` : ''}{i.item_name} · <span className="font-mono">cód. {i.part_code}</span>
+        {i.date ? ` · ${ptDate(i.date)}` : ''}{i.tecnico ? ` · ${i.tecnico}` : ''}
+      </p>
+    </>
+  )
+  return i.callId
+    ? <Link href={`/dashboard/chamados/${i.callId}`} className={`block ${compact ? 'px-3 py-2' : 'px-4 py-3'} hover:bg-violet-50/60`}>{body}</Link>
+    : <div className={compact ? 'px-3 py-2' : 'px-4 py-3'}>{body}</div>
 }
 
 function PurchaseForm({ purchase, stock, suppliers, onClose, onSaved }: {

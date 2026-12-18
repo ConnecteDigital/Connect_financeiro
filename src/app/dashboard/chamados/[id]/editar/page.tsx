@@ -194,7 +194,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
   const fixedFees = tenant?.call_form_config?.visit_fee_options
   const visitFeeOptions: number[] | null = Array.isArray(fixedFees) && fixedFees.length ? fixedFees.map(Number) : null
   const [stockItems, setStockItems] = useState<any[]>([])
-  const [stockLines, setStockLines] = useState<{ stock_item_id: string; item_name: string; quantity: number; unit_value: number; total_value: number }[]>([])
+  const [stockLines, setStockLines] = useState<{ stock_item_id: string; item_name: string; quantity: number; unit_value: number; total_value: number; part_code?: string | null }[]>([])
 
   useEffect(() => {
     if (isRodrigues) setRecentVisitFees(getRecentVisitFees())
@@ -289,6 +289,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
             quantity: Number(p.quantity),
             unit_value: Number(p.unit_value),
             total_value: Number(p.total_value),
+            part_code: p.part_code ?? null,   // código que o técnico digitou (migration_v61)
           }))
           setStockLines(lines)
           const stockTotal = lines.reduce((s, l) => s + l.total_value, 0)
@@ -1433,7 +1434,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
                   <div className="space-y-1.5">
                     {stockLines.map((l, idx) => (
                       <div key={idx} className="flex items-center justify-between bg-white border border-orange-100 rounded-lg px-2.5 py-1.5 text-xs">
-                        <span className="text-slate-700">{l.quantity}x {l.item_name}</span>
+                        <span className="text-slate-700">{l.quantity}x {l.item_name}{l.part_code ? <span className="font-mono text-slate-500"> · cód. {l.part_code}</span> : null}</span>
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-slate-700">R$ {l.total_value.toFixed(2)}</span>
                           <button type="button" onClick={() => removeStockLine(idx)} className="text-red-400 hover:text-red-600">

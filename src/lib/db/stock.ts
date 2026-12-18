@@ -70,13 +70,14 @@ export async function getServiceOrderParts(serviceOrderId: string) {
 
 export async function addServiceOrderParts(
   serviceOrderId: string,
-  parts: { stock_item_id: string | null; item_name: string; quantity: number; unit_value: number; total_value: number }[]
+  parts: { stock_item_id: string | null; item_name: string; quantity: number; unit_value: number; total_value: number; part_code?: string | null }[]
 ) {
   if (parts.length === 0) return
   const supabase = createClient()
+  // part_code (migration_v61) só vai quando tem código: assim salva mesmo sem a coluna
   const { error } = await supabase
     .from('service_order_parts')
-    .insert(parts.map(p => ({ ...p, service_order_id: serviceOrderId })))
+    .insert(parts.map(({ part_code, ...p }) => ({ ...p, ...(part_code?.trim() ? { part_code: part_code.trim() } : {}), service_order_id: serviceOrderId })))
   if (error) throw error
 }
 

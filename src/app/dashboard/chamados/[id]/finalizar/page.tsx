@@ -14,12 +14,13 @@ import { getStockItems, getServiceOrderParts, addServiceOrderParts, adjustStockQ
 import { createClient } from '@/lib/supabase/client'
 import { useTenant } from '@/lib/tenant-context'
 import StockPartPicker from '@/components/StockPartPicker'
+import { needsPartCode, splitCodes } from '@/lib/part-codes'
 import { toastSuccess } from '@/components/Toast'
 import PaymentLinesEditor from '@/components/PaymentLinesEditor'
 import GuaranteePicker, { guaranteeFromOs, guaranteeFields, type GuaranteeKey } from '@/components/GuaranteePicker'
 import { PaymentLine, paymentSummaryFields, paymentsFromOs, hasCard, cardGross, osCardGross } from '@/lib/payments'
 
-interface StockLine { stock_item_id: string; item_name: string; quantity: number; unit_value: number; total_value: number }
+interface StockLine { stock_item_id: string; item_name: string; quantity: number; unit_value: number; total_value: number; part_code?: string | null }
 // Foto/arquivo do fechamento. Sobe pro armazenamento assim que é escolhido
 // (status 'ok' + path): se o celular recarregar o app ao abrir a câmera, a
 // foto não se perde e volta pra tela.
@@ -167,7 +168,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         const parts = await getServiceOrderParts(existing.id)
         const lines = parts.map((p: any) => ({
           stock_item_id: p.stock_item_id, item_name: p.item_name, quantity: Number(p.quantity),
-          unit_value: Number(p.unit_value), total_value: Number(p.total_value),
+          unit_value: Number(p.unit_value), total_value: Number(p.total_value), part_code: p.part_code ?? null,
         }))
         setStockLines(lines)
         const stockTotal = lines.reduce((s, l) => s + l.total_value, 0)
@@ -306,6 +307,9 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   }
 
   async function handleSave() {
+    // Motor, compressor, placa, resistência...: o código que está na peça (pra garantia)
+    const noCode = stockLines.find(l => needsPartCode(l.item_name, tenant) && splitCodes(l.part_code).length === 0)
+    if (noCode) { setError(`Digite o código que está na peça "${noCode.item_name}".`); return }
     if (!isReturn && value <= 0) { setError('Informe o valor total recebido.'); return }
     if (isReturn && paidPart && chargedTotal <= 0) { setError('Informe quanto o cliente pagou (ou marque que ele não pagou a peça).'); return }
     if (withGuarantee && !guarantee) { setError('Escolha a garantia.'); return }
@@ -452,13 +456,25 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
           {stockLines.length > 0 && (
             <div className="mt-2 space-y-1">
               {stockLines.map((l, idx) => (
-                <div key={idx} className="flex items-center justify-between text-sm bg-slate-50 rounded-lg px-3 py-2">
-                  <span className="text-slate-700">{l.quantity}x {l.item_name}</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-700">R$ {l.total_value.toFixed(2)}</span>
-                    <button type="button" onClick={() => setStockLines(prev => prev.filter((_, i) => i !== idx))}
-                      className="p-1 text-red-400 hover:text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>
+                <div key={idx} className="text-sm bg-slate-50 rounded-lg px-3 py-2 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-700">{l.quantity}x {l.item_name}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-slate-700">R$ {l.total_value.toFixed(2)}</span>
+                      <button type="button" onClick={() => setStockLines(prev => prev.filter((_, i) => i !== idx))}
+                        className="p-1 text-red-400 hover:text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>
+                    </div>
                   </div>
+                  {needsPartCode(l.item_name, tenant) && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Código que está na peça *{l.quantity > 1 ? <span className="font-normal text-slate-500"> (um por peça, separados por vírgula)</span> : null}
+                      </label>
+                      <input value={l.part_code ?? ''} onChange={e => { const v = e.target.value; setStockLines(prev => prev.map((x, i) => i === idx ? { ...x, part_code: v } : x)) }}
+                        placeholder="Ex: W10312345" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                        className={`${inputCls} font-mono ${splitCodes(l.part_code).length === 0 ? 'border-amber-300 bg-amber-50' : ''}`} />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

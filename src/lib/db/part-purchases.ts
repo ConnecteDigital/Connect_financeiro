@@ -94,3 +94,33 @@ export function warrantyOf(p: Pick<PartPurchase, 'purchase_date' | 'guarantee_da
   const daysLeft = Math.round((new Date(`${until}T12:00:00`).getTime() - new Date(`${t}T12:00:00`).getTime()) / 86400_000)
   return { until, active: daysLeft >= 0, daysLeft }
 }
+
+// Peças instaladas nos serviços com o código digitado pelo técnico (migration_v61)
+export interface InstalledPart {
+  id: string
+  part_code: string
+  item_name: string
+  quantity: number
+  osNumber: string | null
+  date: string | null
+  callId: string | null
+  client: string
+  tecnico: string | null
+}
+
+export async function getInstalledParts(): Promise<InstalledPart[]> {
+  const one = (v: any) => Array.isArray(v) ? v[0] : v
+  const { data, error } = await createClient().from('service_order_parts')
+    .select('id, part_code, item_name, quantity, service_order:service_orders(os_number, date, call_id, auxiliary:auxiliaries(name), call:calls(contact_name, client:clients(name)))')
+    .not('part_code', 'is', null).limit(5000)
+  if (error) { console.error(error); return [] }   // sem a v61 ainda: só não mostra
+  return (data ?? []).map((p: any) => {
+    const so = one(p.service_order)
+    const call = one(so?.call)
+    return {
+      id: p.id, part_code: p.part_code, item_name: p.item_name, quantity: Number(p.quantity),
+      osNumber: so?.os_number ?? null, date: so?.date ?? null, callId: so?.call_id ?? null,
+      client: one(call?.client)?.name ?? call?.contact_name ?? 'Cliente', tecnico: one(so?.auxiliary)?.name ?? null,
+    }
+  }).sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')))
+}

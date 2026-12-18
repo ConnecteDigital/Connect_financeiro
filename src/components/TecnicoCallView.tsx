@@ -239,7 +239,7 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
             <div className="text-sm">
               <p className="text-slate-500">Peças usadas</p>
               {parts.map(p => (
-                <p key={p.id} className="text-slate-700">{p.quantity}x {p.item_name}</p>
+                <p key={p.id} className="text-slate-700">{p.quantity}x {p.item_name}{p.part_code ? <span className="font-mono text-slate-500"> · cód. {p.part_code}</span> : null}</p>
               ))}
             </div>
           )}
