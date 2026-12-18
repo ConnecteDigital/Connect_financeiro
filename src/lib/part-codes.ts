@@ -2,7 +2,7 @@
 // motor, compressor, placa, resistência, peça eletrônica. Liga com
 // call_form_config.part_codes; as palavras podem ser trocadas em
 // call_form_config.part_code_keywords.
-const DEFAULT_KEYWORDS = ['motor', 'compressor', 'placa', 'resist', 'eletr', 'modulo', 'inverter']
+const DEFAULT_KEYWORDS = ['motor', 'compressor', 'placa', 'resist', 'eletronic', 'modulo', 'inverter']
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 type TenantLike = { call_form_config?: any } | null | undefined
