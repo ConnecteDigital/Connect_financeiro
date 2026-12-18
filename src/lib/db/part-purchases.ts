@@ -60,11 +60,13 @@ export async function savePurchase(values: PurchaseInput, id?: string): Promise<
   return data.id
 }
 
-// Sobe a foto/PDF da nota e grava a lista de arquivos da compra
-export async function savePurchaseFiles(id: string, keep: PurchaseFile[], removed: PurchaseFile[], files: File[]) {
+// Sobe a foto/PDF da nota e grava a lista de arquivos da compra. `shared`:
+// arquivos usados também por outras peças da mesma nota (não apaga do armazenamento)
+export async function savePurchaseFiles(id: string, keep: PurchaseFile[], removed: PurchaseFile[], files: File[], shared: Set<string> = new Set()): Promise<PurchaseFile[]> {
   const sb = createClient()
   const storage = sb.storage.from(BUCKET)
-  if (removed.length) await storage.remove(removed.map(f => f.path)).catch(() => null)
+  const toRemove = removed.filter(f => !shared.has(f.path))
+  if (toRemove.length) await storage.remove(toRemove.map(f => f.path)).catch(() => null)
   const added: PurchaseFile[] = []
   for (const [i, f] of files.entries()) {
     const path = `compras-${id}/${Date.now() + i}_${safeName(f.name)}`
@@ -72,13 +74,23 @@ export async function savePurchaseFiles(id: string, keep: PurchaseFile[], remove
     if (error) throw error
     added.push({ path, name: f.name, pdf: /pdf/i.test(f.type) || /\.pdf$/i.test(f.name) })
   }
-  const { error } = await sb.from('part_purchases').update({ files: [...keep, ...added] }).eq('id', id)
+  const all = [...keep, ...added]
+  const { error } = await sb.from('part_purchases').update({ files: all }).eq('id', id)
+  if (error) throw error
+  return all
+}
+
+// As outras peças da mesma nota usam os mesmos arquivos
+export async function setPurchaseFiles(ids: string[], files: PurchaseFile[]) {
+  if (!ids.length) return
+  const { error } = await createClient().from('part_purchases').update({ files }).in('id', ids)
   if (error) throw error
 }
 
-export async function deletePurchase(p: PartPurchase) {
+export async function deletePurchase(p: PartPurchase, shared: Set<string> = new Set()) {
   const sb = createClient()
-  if (p.files.length) await sb.storage.from(BUCKET).remove(p.files.map(f => f.path)).catch(() => null)
+  const own = p.files.filter(f => !shared.has(f.path))
+  if (own.length) await sb.storage.from(BUCKET).remove(own.map(f => f.path)).catch(() => null)
   const { error } = await sb.from('part_purchases').delete().eq('id', p.id)
   if (error) throw error
 }

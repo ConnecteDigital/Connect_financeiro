@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Plus, Search, X, Pencil, Trash2, FileText, Camera, Paperclip, ShieldCheck, ShieldOff, Loader2, Receipt, Wrench } from 'lucide-react'
+import { ArrowLeft, Plus, Search, X, Pencil, Trash2, FileText, Camera, Paperclip, ShieldCheck, ShieldOff, Loader2, Receipt, Wrench, FileUp, PackageCheck } from 'lucide-react'
 import { useTenant } from '@/lib/tenant-context'
 import { ptDate } from '@/lib/period'
 import { getStockItems, adjustStockQuantity } from '@/lib/db/stock'
@@ -11,10 +11,12 @@ import MoneyInput from '@/components/MoneyInput'
 import { Sheet, Field, input } from '@/components/LojaModals'
 import { toastSuccess, toastError } from '@/components/Toast'
 import {
-  getPurchases, savePurchase, savePurchaseFiles, deletePurchase, purchaseFileUrl, purchaseErrorMessage, warrantyOf, getInstalledParts,
+  getPurchases, savePurchase, savePurchaseFiles, setPurchaseFiles, deletePurchase, purchaseFileUrl, purchaseErrorMessage, warrantyOf, getInstalledParts,
   type PartPurchase, type PurchaseFile, type InstalledPart,
 } from '@/lib/db/part-purchases'
 import { splitCodes } from '@/lib/part-codes'
+import { allocate, codeKey } from '@/lib/purchase-allocation'
+import { parseNfeXml } from '@/lib/nfe-xml'
 
 const fmt = (v: number) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -23,8 +25,21 @@ const GUARANTEES = [[30, '30 dias'], [60, '60 dias'], [90, '90 dias'], [180, '6 
 
 interface StockOption { id: string; name: string; owner: string; unit_value: number }
 
+function WarrantyBadge({ p, small = false }: { p: Pick<PartPurchase, 'purchase_date' | 'guarantee_days'>; small?: boolean }) {
+  const w = warrantyOf(p)
+  return (
+    <span className={`font-semibold inline-flex items-center gap-1 rounded-lg ${small ? 'text-[11px] px-1.5 py-0.5' : 'text-xs px-2 py-1'} ${w.active ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-500'}`}>
+      {w.active ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldOff className="w-3.5 h-3.5" />}
+      {w.active
+        ? `Na garantia até ${ptDate(w.until)}${small ? '' : ` (${w.daysLeft === 0 ? 'último dia' : `faltam ${w.daysLeft} dia${w.daysLeft !== 1 ? 's' : ''}`})`}`
+        : `Saiu da garantia em ${ptDate(w.until)}`}
+    </span>
+  )
+}
+
 // Compras de peças: onde e quando comprou, a nota e até quando vale a
-// garantia do fornecedor. Busca pelo código da peça, nome, loja ou nota.
+// garantia do fornecedor. Cada compra mostra as peças disponíveis e as já
+// instaladas (cliente, data, OS). Busca pelo código, nome, loja ou nota.
 export default function ComprasPage() {
   const { tenant, isTecnico, loading: tenantLoading } = useTenant()
   const enabled = tenant?.call_form_config?.part_purchases === true && !isTecnico
@@ -51,25 +66,33 @@ export default function ComprasPage() {
     }).catch(console.error)
   }, [enabled]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const suppliers = useMemo(() => Array.from(new Set((list ?? []).map(p => p.supplier?.trim()).filter(Boolean) as string[])).sort(), [list])
+  const all = useMemo(() => list ?? [], [list])
+  const suppliers = useMemo(() => Array.from(new Set(all.map(p => p.supplier?.trim()).filter(Boolean) as string[])).sort(), [all])
+  // Código → nome da peça (pra preencher sozinho quando o código já foi usado)
+  const knownNames = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const p of [...all].reverse()) for (const c of splitCodes(p.part_code)) m.set(codeKey(c), p.item_name)
+    return m
+  }, [all])
+  // Qual nota é de cada peça instalada, e o que ainda está disponível em cada compra
+  const alloc = useMemo(() => allocate(all, installed), [all, installed])
+  // Arquivos usados por mais de uma compra (mesma nota): não apaga do armazenamento
+  const sharedPaths = (except: string) => new Set(all.filter(p => p.id !== except).flatMap(p => p.files.map(f => f.path)))
+
   const q = norm(query.trim())
-  const shown = (list ?? []).filter(p => {
+  const shown = all.filter(p => {
     const w = warrantyOf(p)
     if (filter === 'garantia' && !w.active) return false
     if (filter === 'vencidas' && w.active) return false
     return !q || norm([p.item_name, p.part_code, p.supplier, p.invoice_number, p.notes].filter(Boolean).join(' ')).includes(q)
   })
-  const activeCount = (list ?? []).filter(p => warrantyOf(p).active).length
-  // Onde a peça com esse código foi instalada
-  const installsOf = (code: string | null) => {
-    const codes = splitCodes(code).map(norm)
-    return codes.length ? installed.filter(i => splitCodes(i.part_code).some(c => codes.includes(norm(c)))) : []
-  }
+  const activeCount = all.filter(p => warrantyOf(p).active).length
   const installedShown = q ? installed.filter(i => norm(`${i.part_code} ${i.item_name} ${i.client}`).includes(q)) : []
+  const totals = shown.reduce((t, p) => { const u = alloc.byPurchase.get(p.id); return { avail: t.avail + (u?.available.length ?? 0), used: t.used + (u?.used.length ?? 0) } }, { avail: 0, used: 0 })
 
   async function remove(p: PartPurchase) {
-    if (!confirm(`Apagar a compra de "${p.item_name}"${p.invoice_number ? ` (nota ${p.invoice_number})` : ''}? A nota anexada também é apagada.`)) return
-    try { await deletePurchase(p); toastSuccess('Compra apagada'); load() }
+    if (!confirm(`Apagar a compra de "${p.item_name}"${p.invoice_number ? ` (nota ${p.invoice_number})` : ''}?`)) return
+    try { await deletePurchase(p, sharedPaths(p.id)); toastSuccess('Compra apagada'); load() }
     catch (e) { console.error(e); toastError(purchaseErrorMessage(e, 'Não foi possível apagar.')) }
   }
 
@@ -89,7 +112,7 @@ export default function ComprasPage() {
         </div>
         <button type="button" onClick={() => setForm({ purchase: null })}
           className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2.5 rounded-xl text-white flex-shrink-0" style={{ background: 'var(--primary)' }}>
-          <Plus className="w-4 h-4" /> Compra
+          <Plus className="w-4 h-4" /> Nota
         </button>
       </div>
 
@@ -103,20 +126,24 @@ export default function ComprasPage() {
       </div>
 
       <div className="flex bg-zinc-100 rounded-xl p-1">
-        {([['todas', `Todas (${list?.length ?? 0})`], ['garantia', `Na garantia (${activeCount})`], ['vencidas', `Vencidas (${(list?.length ?? 0) - activeCount})`]] as const).map(([v, l]) => (
+        {([['todas', `Todas (${all.length})`], ['garantia', `Na garantia (${activeCount})`], ['vencidas', `Vencidas (${all.length - activeCount})`]] as const).map(([v, l]) => (
           <button key={v} type="button" onClick={() => setFilter(v)}
             className={`flex-1 py-2 rounded-lg text-xs sm:text-sm font-semibold transition ${filter === v ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{l}</button>
         ))}
       </div>
 
-      {/* Busca: a peça instalada no cliente (código digitado pelo técnico) */}
+      {q && shown.length > 0 && (
+        <p className="text-xs text-zinc-600 px-1"><b className="text-emerald-700">{totals.avail} disponíve{totals.avail === 1 ? 'l' : 'is'}</b> · <b className="text-violet-700">{totals.used} já usada{totals.used === 1 ? '' : 's'}</b></p>
+      )}
+
+      {/* Busca: a peça instalada no cliente (código digitado pelo técnico) e a nota dela */}
       {installedShown.length > 0 && (
         <div className="bg-white rounded-2xl border border-violet-100 shadow-sm overflow-hidden">
           <p className="px-4 py-2.5 text-sm font-semibold text-violet-800 bg-violet-50 border-b border-violet-100 flex items-center gap-1.5">
             <Wrench className="w-4 h-4" /> Instalada no cliente ({installedShown.length})
           </p>
           <div className="divide-y divide-zinc-50">
-            {installedShown.slice(0, 30).map(i => <InstallRow key={i.id} i={i} />)}
+            {installedShown.slice(0, 30).map(i => <InstallRow key={i.id} i={i} notas={alloc.notasOfInstall.get(i.id) ?? []} showNota />)}
           </div>
         </div>
       )}
@@ -126,21 +153,22 @@ export default function ComprasPage() {
       ) : shown.length === 0 ? (
         <div className="text-center py-12 bg-white rounded-2xl border border-zinc-100 text-zinc-400">
           <Receipt className="w-10 h-10 mx-auto mb-2 opacity-30" />
-          <p className="text-sm">{query || filter !== 'todas' ? 'Nenhuma compra encontrada' : 'Nenhuma compra registrada ainda'}</p>
+          <p className="text-sm">{query || filter !== 'todas' ? 'Nenhuma compra encontrada' : 'Nenhuma nota registrada ainda'}</p>
           {!query && filter === 'todas' && (
-            <button type="button" onClick={() => setForm({ purchase: null })} className="mt-2 text-sm font-semibold" style={{ color: 'var(--primary)' }}>Registrar a primeira compra</button>
+            <button type="button" onClick={() => setForm({ purchase: null })} className="mt-2 text-sm font-semibold" style={{ color: 'var(--primary)' }}>Registrar a primeira nota</button>
           )}
         </div>
       ) : (
         <div className="space-y-2.5">
           {shown.map(p => {
-            const w = warrantyOf(p)
+            const units = alloc.byPurchase.get(p.id)
+            const serials = splitCodes(p.part_code).length > 1
             return (
               <div key={p.id} className="bg-white rounded-2xl border border-zinc-100 shadow-sm p-4 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-zinc-900 break-words">{p.quantity > 1 ? `${p.quantity}x ` : ''}{p.item_name}</p>
-                    {p.part_code && <p className="text-xs font-mono font-semibold text-zinc-700 mt-0.5">Código: {p.part_code}</p>}
+                    {p.part_code && !serials && <p className="text-xs font-mono font-semibold text-zinc-700 mt-0.5">Código: {p.part_code}</p>}
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">
                     <button type="button" aria-label="Editar compra" onClick={() => setForm({ purchase: p })} className="p-1.5 text-zinc-400 hover:bg-zinc-100 rounded-lg"><Pencil className="w-4 h-4" /></button>
@@ -151,23 +179,37 @@ export default function ComprasPage() {
                   Comprada em <b>{ptDate(p.purchase_date)}</b>{p.supplier ? <> · <b>{p.supplier}</b></> : null}{p.invoice_number ? ` · Nota ${p.invoice_number}` : ''}
                   {p.unit_cost > 0 ? ` · ${fmt(p.unit_cost * p.quantity)}` : ''}
                 </p>
-                <p className={`text-xs font-semibold inline-flex items-center gap-1 px-2 py-1 rounded-lg ${w.active ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-500'}`}>
-                  {w.active ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldOff className="w-3.5 h-3.5" />}
-                  {w.active ? `Na garantia até ${ptDate(w.until)} (${w.daysLeft === 0 ? 'último dia' : `faltam ${w.daysLeft} dia${w.daysLeft !== 1 ? 's' : ''}`})` : `Garantia vencida em ${ptDate(w.until)}`}
-                </p>
+                <WarrantyBadge p={p} />
                 {p.notes && <p className="text-xs text-zinc-500 whitespace-pre-line">{p.notes}</p>}
-                {installsOf(p.part_code).length > 0 && (
-                  <div className="rounded-xl bg-violet-50 border border-violet-100 overflow-hidden">
-                    <p className="px-3 pt-2 text-[11px] font-semibold text-violet-800 uppercase tracking-wide">Instalada em</p>
-                    {installsOf(p.part_code).map(i => <InstallRow key={i.id} i={i} compact />)}
+
+                {/* Disponíveis e já usadas */}
+                {units && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-xl bg-emerald-50/60 border border-emerald-100 px-3 py-2">
+                      <p className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wide flex items-center gap-1"><PackageCheck className="w-3.5 h-3.5" /> Disponíveis ({units.available.length})</p>
+                      {serials && units.available.length > 0 ? (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {units.available.map((c, i) => <span key={`${c}-${i}`} className="text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-800">{c}</span>)}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-emerald-800 mt-0.5">{units.available.length ? `${units.available.length} de ${units.total} na mão` : 'Nenhuma: todas já foram usadas'}</p>
+                      )}
+                    </div>
+                    <div className="rounded-xl bg-violet-50/60 border border-violet-100 overflow-hidden">
+                      <p className="px-3 pt-2 text-[11px] font-semibold text-violet-800 uppercase tracking-wide flex items-center gap-1"><Wrench className="w-3.5 h-3.5" /> Já usadas ({units.used.length})</p>
+                      {units.used.length === 0
+                        ? <p className="px-3 pb-2 text-xs text-violet-700">Nenhuma instalada ainda</p>
+                        : units.used.map((u, i) => <InstallRow key={`${u.install.id}-${i}`} i={u.install} code={u.code} compact />)}
+                    </div>
                   </div>
                 )}
+
                 {p.files.length > 0 ? (
                   <div className="flex flex-wrap gap-2 pt-0.5">
                     {p.files.map(f => (
                       <a key={f.path} href={purchaseFileUrl(f.path)} target="_blank" rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-sky-50 text-sky-700 border border-sky-100">
-                        <FileText className="w-3.5 h-3.5" /> {f.pdf ? 'Nota (PDF)' : 'Foto da nota'}
+                        <FileText className="w-3.5 h-3.5" /> {f.pdf ? 'Nota (PDF)' : /\.xml$/i.test(f.name) ? 'Nota (XML)' : 'Foto da nota'}
                       </a>
                     ))}
                   </div>
@@ -180,22 +222,29 @@ export default function ComprasPage() {
         </div>
       )}
 
-      {form && <PurchaseForm purchase={form.purchase} stock={stock} suppliers={suppliers}
+      {form && <PurchaseForm purchase={form.purchase} stock={stock} suppliers={suppliers} knownNames={knownNames}
+        shared={form.purchase ? sharedPaths(form.purchase.id) : new Set()}
         onClose={() => setForm(null)} onSaved={msg => { setForm(null); toastSuccess(msg); load() }} />}
     </div>
   )
 }
 
-function InstallRow({ i, compact = false }: { i: InstalledPart; compact?: boolean }) {
+function InstallRow({ i, code, notas = [], compact = false, showNota = false }: { i: InstalledPart; code?: string; notas?: PartPurchase[]; compact?: boolean; showNota?: boolean }) {
   const body = (
     <>
       <p className={`${compact ? 'text-xs' : 'text-sm'} font-medium text-zinc-800`}>
         {i.client}{i.osNumber ? <span className="text-zinc-500 font-normal"> · {i.osNumber}</span> : null}
       </p>
       <p className="text-xs text-zinc-500">
-        {i.quantity > 1 ? `${i.quantity}x ` : ''}{i.item_name} · <span className="font-mono">cód. {i.part_code}</span>
-        {i.date ? ` · ${ptDate(i.date)}` : ''}{i.tecnico ? ` · ${i.tecnico}` : ''}
+        {!compact && `${i.quantity > 1 ? `${i.quantity}x ` : ''}${i.item_name} · `}<span className="font-mono">cód. {code ?? i.part_code}</span>
+        {i.date ? ` · instalada ${ptDate(i.date)}` : ''}{i.tecnico ? ` · ${i.tecnico}` : ''}
       </p>
+      {showNota && (notas.length > 0 ? notas.map(n => (
+        <p key={n.id} className="text-xs text-zinc-700 mt-1 flex flex-wrap items-center gap-1.5">
+          <span><b>Nota {n.invoice_number || 's/ nº'}</b>{n.supplier ? ` · ${n.supplier}` : ''} · comprada {ptDate(n.purchase_date)}</span>
+          <WarrantyBadge p={n} small />
+        </p>
+      )) : <p className="text-xs text-amber-700 mt-1">Nota não encontrada: nenhuma compra registrada com esse código antes da instalação</p>)}
     </>
   )
   return i.callId
@@ -203,55 +252,143 @@ function InstallRow({ i, compact = false }: { i: InstalledPart; compact?: boolea
     : <div className={compact ? 'px-3 py-2' : 'px-4 py-3'}>{body}</div>
 }
 
-function PurchaseForm({ purchase, stock, suppliers, onClose, onSaved }: {
+interface Line { key: string; stockId: string; name: string; code: string; quantity: string; cost: string; addToStock: boolean; storeCode?: string }
+let lineSeq = 0
+const newLine = (l: Partial<Line> = {}): Line => ({ key: `l${++lineSeq}`, stockId: '', name: '', code: '', quantity: '1', cost: '', addToStock: false, ...l })
+
+// Busca da peça no estoque (a lista é grande: digita parte do nome)
+function StockSearch({ stock, value, onPick }: { stock: StockOption[]; value: string; onPick: (id: string) => void }) {
+  const [q, setQ] = useState('')
+  const matches = q.trim() ? stock.filter(x => norm(`${x.name} ${x.owner}`).includes(norm(q.trim()))) : []
+  const picked = stock.find(x => x.id === value)
+  if (picked) {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-xl bg-zinc-50 border border-zinc-200 px-3 py-2">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-zinc-800 truncate">{picked.name}</p>
+          <p className="text-[11px] text-zinc-500">{picked.owner}</p>
+        </div>
+        <button type="button" onClick={() => { onPick(''); setQ('') }} className="text-xs font-semibold flex-shrink-0" style={{ color: 'var(--primary)' }}>Trocar</button>
+      </div>
+    )
+  }
+  return (
+    <>
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+        <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar peça do estoque (opcional)..." className={`${input} pl-9`} />
+      </div>
+      {q.trim() && (
+        <div className="mt-1.5 max-h-48 overflow-y-auto rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-50">
+          {matches.length === 0 ? (
+            <p className="px-3 py-3 text-xs text-zinc-400 text-center">Nenhuma peça com esse nome no estoque.</p>
+          ) : matches.slice(0, 40).map(x => (
+            <button key={x.id} type="button" onClick={() => { onPick(x.id); setQ('') }} className="w-full text-left px-3 py-2 hover:bg-zinc-50">
+              <p className="text-sm text-zinc-800">{x.name}</p>
+              <p className="text-[11px] text-zinc-500">{x.owner}</p>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
+// Lançar a nota inteira de uma vez: número, data, loja, garantia e o PDF uma
+// vez só, e cada peça só com código (ou nº de série) e quantidade. Ou importa
+// o XML da nota e vem tudo preenchido. Editando uma compra, é uma peça só.
+function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose, onSaved }: {
   purchase: PartPurchase | null
   stock: StockOption[]
   suppliers: string[]
+  knownNames: Map<string, string>
+  shared: Set<string>
   onClose: () => void
   onSaved: (msg: string) => void
 }) {
-  const [stockId, setStockId] = useState(purchase?.stock_item_id ?? '')
-  // Busca da peça no estoque (a lista é grande: digita parte do nome)
-  const [stockQuery, setStockQuery] = useState('')
-  const stockMatches = stockQuery.trim() ? stock.filter(x => norm(`${x.name} ${x.owner}`).includes(norm(stockQuery.trim()))) : []
-  const [name, setName] = useState(purchase?.item_name ?? '')
-  const [code, setCode] = useState(purchase?.part_code ?? '')
-  const [quantity, setQuantity] = useState(String(purchase?.quantity ?? 1))
-  const [cost, setCost] = useState(purchase?.unit_cost ? String(purchase.unit_cost) : '')
+  const [lines, setLines] = useState<Line[]>(() => [newLine(purchase ? {
+    stockId: purchase.stock_item_id ?? '', name: purchase.item_name, code: purchase.part_code ?? '',
+    quantity: String(purchase.quantity), cost: purchase.unit_cost ? String(purchase.unit_cost) : '',
+  } : {})])
   const [date, setDate] = useState(purchase?.purchase_date ?? today())
   const [days, setDays] = useState<number>(purchase?.guarantee_days ?? 90)
   const [supplier, setSupplier] = useState(purchase?.supplier ?? '')
   const [invoice, setInvoice] = useState(purchase?.invoice_number ?? '')
   const [notes, setNotes] = useState(purchase?.notes ?? '')
-  const [addToStock, setAddToStock] = useState(false)
   const [keep, setKeep] = useState<PurchaseFile[]>(purchase?.files ?? [])
   const [removed, setRemoved] = useState<PurchaseFile[]>([])
   const [newFiles, setNewFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [xmlInfo, setXmlInfo] = useState('')
   const cameraRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const xmlRef = useRef<HTMLInputElement>(null)
 
-  function pickStock(id: string) {
-    setStockId(id)
+  const setLine = (key: string, patch: Partial<Line>) => setLines(prev => prev.map(l => l.key === key ? { ...l, ...patch } : l))
+
+  function pickStock(key: string, id: string) {
     const it = stock.find(s => s.id === id)
-    if (it) { setName(it.name); if (!cost && it.unit_value > 0) setCost(String(it.unit_value)) }
-    if (!id) setAddToStock(false)
+    setLines(prev => prev.map(l => l.key !== key ? l : {
+      ...l, stockId: id, addToStock: id ? l.addToStock : false,
+      name: it ? it.name : l.name, cost: it && !l.cost && it.unit_value > 0 ? String(it.unit_value) : l.cost,
+    }))
+  }
+
+  // Código já usado antes: o nome da peça vem sozinho
+  function codeChanged(key: string, code: string) {
+    setLines(prev => prev.map(l => {
+      if (l.key !== key) return l
+      const first = splitCodes(code)[0]
+      const known = first ? knownNames.get(codeKey(first)) : undefined
+      return { ...l, code, name: l.name.trim() ? l.name : (known ?? l.name) }
+    }))
+  }
+
+  async function importXml(file: File) {
+    setError(''); setXmlInfo('')
+    try {
+      const nfe = parseNfeXml(await file.text())
+      if (nfe.invoice) setInvoice(nfe.invoice)
+      if (nfe.date) setDate(nfe.date)
+      if (nfe.supplier) setSupplier(nfe.supplier)
+      setLines(nfe.lines.map(l => newLine({
+        name: knownNames.get(codeKey(splitCodes(l.code)[0] ?? '')) ?? l.name,
+        code: l.code, quantity: String(l.quantity), cost: l.unitCost ? String(l.unitCost) : '',
+        storeCode: l.codeFrom === 'loja' ? l.code : undefined,
+      })))
+      setNewFiles(prev => prev.some(f => f.name === file.name) ? prev : [...prev, file])
+      setXmlInfo(`Nota ${nfe.invoice} importada: ${nfe.lines.length} peça${nfe.lines.length !== 1 ? 's' : ''}. Confira os códigos e salve.`)
+    } catch (e: any) {
+      console.error(e)
+      setError(e?.message || 'Não foi possível ler o XML da nota.')
+    }
   }
 
   async function save() {
-    if (!name.trim()) { setError('Diga qual peça foi comprada.'); return }
     if (!date) { setError('Informe a data da compra.'); return }
-    const qty = Math.max(1, Number(quantity) || 1)
+    const filled = lines.filter(l => l.name.trim() || l.code.trim())
+    if (!filled.length) { setError('Coloque pelo menos uma peça.'); return }
+    const noName = filled.findIndex(l => !l.name.trim())
+    if (noName >= 0) { setError(`Diga qual é a peça ${filled.length > 1 ? `da linha ${noName + 1}` : ''}.`.replace(' .', '.')); return }
     setBusy(true); setError('')
     try {
-      const id = await savePurchase({
-        stock_item_id: stockId || null, item_name: name, part_code: code, quantity: qty, unit_cost: Number(cost) || 0,
-        purchase_date: date, supplier, invoice_number: invoice, guarantee_days: days, notes,
-      }, purchase?.id)
-      if (newFiles.length || removed.length) await savePurchaseFiles(id, keep, removed, newFiles)
-      if (!purchase && addToStock && stockId) await adjustStockQuantity(stockId, qty)
-      onSaved(purchase ? 'Compra atualizada!' : addToStock && stockId ? 'Compra registrada e somada ao estoque!' : 'Compra registrada!')
+      const ids: string[] = []
+      for (const l of filled) {
+        const qty = Math.max(1, Number(l.quantity) || 1, splitCodes(l.code).length > 1 ? splitCodes(l.code).length : 1)
+        ids.push(await savePurchase({
+          stock_item_id: l.stockId || null, item_name: l.name, part_code: l.code, quantity: qty, unit_cost: Number(l.cost) || 0,
+          purchase_date: date, supplier, invoice_number: invoice, guarantee_days: days, notes,
+        }, purchase?.id))
+        if (!purchase && l.addToStock && l.stockId) await adjustStockQuantity(l.stockId, qty)
+      }
+      if (newFiles.length || removed.length) {
+        const files = await savePurchaseFiles(ids[0], keep, removed, newFiles, shared)
+        await setPurchaseFiles(ids.slice(1), files)
+      } else if (!purchase && keep.length) {
+        await setPurchaseFiles(ids, keep)
+      }
+      onSaved(purchase ? 'Compra atualizada!' : `Nota registrada: ${ids.length} peça${ids.length !== 1 ? 's' : ''}!`)
     } catch (e) {
       console.error(e)
       setError(purchaseErrorMessage(e, 'Não foi possível salvar.'))
@@ -261,50 +398,23 @@ function PurchaseForm({ purchase, stock, suppliers, onClose, onSaved }: {
   const w = warrantyOf({ purchase_date: date || today(), guarantee_days: days })
 
   return (
-    <Sheet title={purchase ? 'Editar compra' : 'Nova compra de peça'} onClose={onClose}>
-      {stock.length > 0 && (
-        <Field label="Peça do estoque (opcional)">
-          {stockId ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-zinc-50 border border-zinc-200 px-3 py-2.5">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-zinc-800 truncate">{stock.find(x => x.id === stockId)?.name}</p>
-                <p className="text-xs text-zinc-500">{stock.find(x => x.id === stockId)?.owner}</p>
-              </div>
-              <button type="button" onClick={() => { pickStock(''); setStockQuery('') }} className="text-xs font-semibold flex-shrink-0" style={{ color: 'var(--primary)' }}>Trocar</button>
-            </div>
-          ) : (
-            <>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
-                <input type="search" value={stockQuery} onChange={e => setStockQuery(e.target.value)}
-                  placeholder="Buscar peça do estoque..." className={`${input} pl-9`} />
-              </div>
-              {stockQuery.trim() && (
-                <div className="mt-1.5 max-h-56 overflow-y-auto rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-50">
-                  {stockMatches.length === 0 ? (
-                    <p className="px-3 py-3 text-xs text-zinc-400 text-center">Nenhuma peça com esse nome. Digite o nome no campo abaixo.</p>
-                  ) : stockMatches.slice(0, 40).map(x => (
-                    <button key={x.id} type="button" onClick={() => { pickStock(x.id); setStockQuery('') }}
-                      className="w-full text-left px-3 py-2.5 hover:bg-zinc-50">
-                      <p className="text-sm text-zinc-800">{x.name}</p>
-                      <p className="text-[11px] text-zinc-500">{x.owner}</p>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </Field>
+    <Sheet title={purchase ? 'Editar compra' : 'Lançar nota'} onClose={onClose}>
+      {!purchase && (
+        <div className="rounded-xl border border-sky-100 bg-sky-50/60 p-3 space-y-1.5">
+          <button type="button" onClick={() => xmlRef.current?.click()}
+            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold bg-sky-500 text-white">
+            <FileUp className="w-4 h-4" /> Importar XML da nota (preenche tudo)
+          </button>
+          <p className="text-[11px] text-sky-800 text-center">O arquivo .xml que o fornecedor manda no e-mail junto com o PDF</p>
+          <input ref={xmlRef} type="file" accept=".xml,text/xml,application/xml" className="hidden"
+            onChange={e => { const f = e.target.files?.[0]; if (f) importXml(f); e.target.value = '' }} />
+          {xmlInfo && <p className="text-xs font-semibold text-emerald-700 text-center">{xmlInfo}</p>}
+        </div>
       )}
-      <Field label="Peça *"><input value={name} onChange={e => setName(e.target.value)} className={input} placeholder="Ex: Motor ventilador Brastemp" /></Field>
-      <Field label="Código ou nº de série da peça"><input value={code} onChange={e => setCode(e.target.value)} className={`${input} font-mono`} placeholder="O código que vem na peça ou na nota" autoCapitalize="characters" /></Field>
+
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Quantidade"><input type="number" min="1" value={quantity} onChange={e => setQuantity(e.target.value)} className={input} /></Field>
-        <Field label="Custo unitário (R$)"><MoneyInput min="0" step="0.01" value={cost} onChange={e => setCost(e.target.value)} className={input} placeholder="0,00" /></Field>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Data da compra *"><input type="date" value={date} onChange={e => setDate(e.target.value)} className={input} /></Field>
         <Field label="Nº da nota"><input value={invoice} onChange={e => setInvoice(e.target.value)} className={input} inputMode="numeric" /></Field>
+        <Field label="Data da compra *"><input type="date" value={date} onChange={e => setDate(e.target.value)} className={input} /></Field>
       </div>
       <Field label="Loja / fornecedor">
         <input value={supplier} onChange={e => setSupplier(e.target.value)} className={input} list="part-suppliers" placeholder="Onde comprou" />
@@ -325,8 +435,55 @@ function PurchaseForm({ purchase, stock, suppliers, onClose, onSaved }: {
               style={days === d ? { background: 'var(--primary)' } : {}}>{l}</button>
           ))}
         </div>
-        <p className="text-xs text-zinc-500 mt-1.5">Vale até <b>{ptDate(w.until)}</b></p>
+        <p className="text-xs text-zinc-500 mt-1.5">Vale até <b>{ptDate(w.until)}</b>{!purchase && lines.length > 1 ? ' (todas as peças desta nota)' : ''}</p>
       </Field>
+
+      {/* Peças da nota */}
+      <div className="space-y-3">
+        {lines.map((l, idx) => {
+          const serials = splitCodes(l.code).length
+          return (
+            <div key={l.key} className="rounded-xl border border-zinc-200 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold text-zinc-700 uppercase tracking-wide">{purchase ? 'Peça' : `Peça ${idx + 1}`}</p>
+                {!purchase && lines.length > 1 && (
+                  <button type="button" aria-label="Tirar peça" onClick={() => setLines(prev => prev.filter(x => x.key !== l.key))} className="p-1 text-red-400"><Trash2 className="w-4 h-4" /></button>
+                )}
+              </div>
+              <Field label="Código ou nº de série">
+                <input value={l.code} onChange={e => codeChanged(l.key, e.target.value)} className={`${input} font-mono`}
+                  placeholder="O código da peça (o mesmo da nota)" autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
+                {l.storeCode && l.code === l.storeCode && (
+                  <p className="text-[11px] font-semibold text-amber-700 mt-1">A nota não trouxe o código original desta peça: esse é o código da loja. Troque pelo código da caixa/peça (o que o técnico vai digitar).</p>
+                )}
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  {serials > 1 ? `${serials} números de série: uma peça cada.` : 'Peças com nº de série (ex.: compressor): coloque os números separados por "/", como vem na nota.'}
+                </p>
+              </Field>
+              <div className="grid grid-cols-2 gap-2.5">
+                <Field label="Quantidade"><input type="number" min="1" value={serials > 1 ? String(serials) : l.quantity} disabled={serials > 1}
+                  onChange={e => setLine(l.key, { quantity: e.target.value })} className={`${input} disabled:bg-zinc-50`} /></Field>
+                <Field label="Custo unit. (R$)"><MoneyInput min="0" step="0.01" value={l.cost} onChange={e => setLine(l.key, { cost: e.target.value })} className={input} placeholder="0,00" /></Field>
+              </div>
+              <Field label="Peça *"><input value={l.name} onChange={e => setLine(l.key, { name: e.target.value })} className={input} placeholder="Ex: Compressor Embraco 1/4" /></Field>
+              {stock.length > 0 && <StockSearch stock={stock} value={l.stockId} onPick={id => pickStock(l.key, id)} />}
+              {!purchase && l.stockId && (
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input type="checkbox" checked={l.addToStock} onChange={e => setLine(l.key, { addToStock: e.target.checked })} className="w-4 h-4 accent-orange-500" />
+                  <span className="text-xs text-zinc-700">Somar no estoque ({stock.find(s => s.id === l.stockId)?.owner})</span>
+                </label>
+              )}
+            </div>
+          )
+        })}
+        {!purchase && (
+          <button type="button" onClick={() => setLines(prev => [...prev, newLine()])}
+            className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold border border-dashed border-zinc-300 text-zinc-600">
+            <Plus className="w-4 h-4" /> Outra peça desta nota
+          </button>
+        )}
+      </div>
+
       <Field label="Nota fiscal (foto ou PDF do e-mail)">
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => cameraRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-orange-50 border border-orange-200 text-orange-600"><Camera className="w-4 h-4" /> Fotografar nota</button>
@@ -352,17 +509,11 @@ function PurchaseForm({ purchase, stock, suppliers, onClose, onSaved }: {
         )}
       </Field>
       <Field label="Observação"><textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} className={`${input} resize-none`} placeholder="Ex: vendedor João, pedido 4521..." /></Field>
-      {!purchase && stockId && (
-        <label className="flex items-center gap-3 p-3 border border-zinc-200 rounded-xl cursor-pointer">
-          <input type="checkbox" checked={addToStock} onChange={e => setAddToStock(e.target.checked)} className="w-5 h-5 accent-orange-500" />
-          <span className="text-sm text-zinc-700">Somar {Math.max(1, Number(quantity) || 1)} un. no estoque de &quot;{stock.find(s => s.id === stockId)?.name}&quot; ({stock.find(s => s.id === stockId)?.owner})</span>
-        </label>
-      )}
       {error && <p className="text-sm text-red-500">{error}</p>}
       <div className="grid grid-cols-2 gap-2 pt-1">
         <button type="button" onClick={onClose} disabled={busy} className="py-3 rounded-xl text-sm font-semibold bg-zinc-100 text-zinc-600">Cancelar</button>
         <button type="button" onClick={save} disabled={busy} className="py-3 rounded-xl text-sm font-bold text-white flex items-center justify-center gap-2 disabled:opacity-60" style={{ background: 'var(--primary)' }}>
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Salvar
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Salvar{!purchase && lines.length > 1 ? ` ${lines.length} peças` : ''}
         </button>
       </div>
     </Sheet>

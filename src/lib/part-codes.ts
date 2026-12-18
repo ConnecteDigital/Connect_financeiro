@@ -20,5 +20,6 @@ export function needsPartCode(itemName: string, tenant: TenantLike, requiresCode
   return keywords.some(k => n.includes(norm(k)))
 }
 
-// "ABC123, XYZ9" → ["ABC123", "XYZ9"] (quando foi mais de uma peça)
-export const splitCodes = (s: string | null | undefined) => String(s ?? '').split(/[,;\n]+/).map(c => c.trim()).filter(Boolean)
+// "ABC123, XYZ9" ou "ABC123 / XYZ9" (como vem na nota) → ["ABC123", "XYZ9"]
+// — um código por peça quando foi mais de uma
+export const splitCodes = (s: string | null | undefined) => String(s ?? '').split(/[,;\n/]+/).map(c => c.trim()).filter(Boolean)
