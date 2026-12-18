@@ -10,6 +10,8 @@ import { getAuxiliaries } from '@/lib/db/auxiliaries'
 import LojaEstoque from '@/components/LojaEstoque'
 import PartsUsedReport from '@/components/PartsUsedReport'
 import { isLojaMode } from '@/lib/loja'
+import { needsPartCode, partCodesOn } from '@/lib/part-codes'
+import { createClient } from '@/lib/supabase/client'
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
@@ -22,16 +24,21 @@ interface StockItem {
   name: string
   quantity: number
   unit_value: number
+  requires_code?: boolean | null   // peça eletrônica: pede o código na instalação (migration_v61)
 }
 
-function StockSection({ title, items: allItems, auxiliaryId, onChanged, query = '', readOnly = false }: {
+function StockSection({ title, items: allItems, auxiliaryId, onChanged, query = '', readOnly = false, codeTenant, onToggleCode }: {
   title: string
   items: StockItem[]
   auxiliaryId: string | null
   onChanged: () => void
   query?: string
   readOnly?: boolean   // só visualizar (técnico da Eletromark)
+  codeTenant?: any     // Rodrigues: peça eletrônica pede o código na instalação
+  onToggleCode?: (item: StockItem) => void
 }) {
+  const codeOn = partCodesOn(codeTenant)
+  const [newCode, setNewCode] = useState<boolean | null>(null)   // null = pelo nome
   const q = norm(query.trim())
   const items = q ? allItems.filter(i => norm(i.name).includes(q)) : allItems
   const [adding, setAdding] = useState(false)
@@ -48,8 +55,8 @@ function StockSection({ title, items: allItems, auxiliaryId, onChanged, query = 
     if (!name.trim()) return
     setSaving(true)
     try {
-      await createStockItem(name.trim(), quantity, unitValue, auxiliaryId)
-      setName(''); setQuantity(0); setUnitValue(0); setAdding(false)
+      await createStockItem(name.trim(), quantity, unitValue, auxiliaryId, codeOn && newCode !== null ? { requires_code: newCode } : {})
+      setName(''); setQuantity(0); setUnitValue(0); setAdding(false); setNewCode(null)
       onChanged()
     } finally {
       setSaving(false)
@@ -110,6 +117,12 @@ function StockSection({ title, items: allItems, auxiliaryId, onChanged, query = 
             <MoneyInput min="0" step="0.01" value={unitValue || ''} onChange={e => setUnitValue(Number(e.target.value))} placeholder="Valor unit. (R$)"
               className="flex-1 px-3 py-2 border border-zinc-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]" />
           </div>
+          {codeOn && (
+            <label className="flex items-center gap-2.5 px-3 py-2.5 bg-white border border-zinc-200 rounded-lg cursor-pointer">
+              <input type="checkbox" checked={newCode ?? needsPartCode(name, codeTenant)} onChange={e => setNewCode(e.target.checked)} className="w-4 h-4 accent-violet-600" />
+              <span className="text-sm text-zinc-700">Peça eletrônica: o técnico digita o código ao instalar</span>
+            </label>
+          )}
           <button onClick={handleAdd} disabled={saving || !name.trim()}
             className="w-full py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50 transition"
             style={{ background: 'var(--primary)' }}>
@@ -156,6 +169,15 @@ function StockSection({ title, items: allItems, auxiliaryId, onChanged, query = 
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-zinc-800 truncate">{item.name}</p>
                 <p className="text-xs text-zinc-400 mt-0.5">{fmt(item.unit_value)} / un.</p>
+                {codeOn && (() => {
+                  const on = needsPartCode(item.name, codeTenant, item.requires_code)
+                  const cls = `mt-1 inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${on ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-white text-zinc-400 border-zinc-200'}`
+                  return readOnly || !onToggleCode
+                    ? (on ? <span className={cls}>🔖 Pede código</span> : null)
+                    : <button type="button" onClick={() => onToggleCode(item)} className={cls} title="Peça eletrônica: o técnico digita o código ao instalar">
+                        {on ? '🔖 Pede código' : '+ Pedir código'}
+                      </button>
+                })()}
               </div>
               {(
                 <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -221,6 +243,15 @@ export default function EstoquePage() {
   useEffect(() => { load() }, [])
   const reload = () => { load(true) }
 
+  // Marca/desmarca "pede código" na peça — vale pra mesma peça em todos os estoques (loja e técnicos)
+  async function toggleCode(item: StockItem) {
+    const next = !needsPartCode(item.name, tenant, item.requires_code)
+    const ids = items.filter(i => norm(i.name).trim() === norm(item.name).trim()).map(i => i.id)
+    const { error } = await createClient().from('stock_items').update({ requires_code: next }).in('id', ids)
+    if (error) { console.error(error); alert(/requires_code|schema cache/i.test(error.message) ? 'Falta atualizar o sistema (migration_v61). Avise o suporte.' : 'Não foi possível salvar.'); return }
+    reload()
+  }
+
   if (tenantLoading || loading) {
     return (
       <div className="max-w-2xl mx-auto space-y-4">
@@ -250,7 +281,7 @@ export default function EstoquePage() {
           <p className="text-zinc-500 text-sm mt-0.5">Peças que você carrega para os serviços</p>
         </div>
         {searchBox}
-        <StockSection title="Minhas Peças" items={myItems} auxiliaryId={myItems[0]?.auxiliary_id ?? null} onChanged={reload} query={query}
+        <StockSection title="Minhas Peças" items={myItems} auxiliaryId={myItems[0]?.auxiliary_id ?? null} onChanged={reload} query={query} codeTenant={tenant}
           readOnly={tenant?.call_form_config?.tecnico_stock_readonly === true} />
       </div>
     )
@@ -312,9 +343,9 @@ export default function EstoquePage() {
       {searchBox}
 
       {who === 'loja' || !byTechnician.some(b => b.technician.id === who) ? (
-        <StockSection title="Estoque da Loja" items={storeItems} auxiliaryId={null} onChanged={reload} query={query} />
+        <StockSection title="Estoque da Loja" items={storeItems} auxiliaryId={null} onChanged={reload} query={query} codeTenant={tenant} onToggleCode={toggleCode} />
       ) : byTechnician.filter(b => b.technician.id === who).map(({ technician, items: techItems }) => (
-        <StockSection key={technician.id} title={`Estoque — ${technician.name}`} items={techItems} auxiliaryId={technician.id} onChanged={reload} query={query} />
+        <StockSection key={technician.id} title={`Estoque — ${technician.name}`} items={techItems} auxiliaryId={technician.id} onChanged={reload} query={query} codeTenant={tenant} onToggleCode={toggleCode} />
       ))}
 
       {technicians.length === 0 && (

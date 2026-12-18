@@ -20,7 +20,7 @@ import PaymentLinesEditor from '@/components/PaymentLinesEditor'
 import GuaranteePicker, { guaranteeFromOs, guaranteeFields, type GuaranteeKey } from '@/components/GuaranteePicker'
 import { PaymentLine, paymentSummaryFields, paymentsFromOs, hasCard, cardGross, osCardGross } from '@/lib/payments'
 
-interface StockLine { stock_item_id: string; item_name: string; quantity: number; unit_value: number; total_value: number; part_code?: string | null }
+interface StockLine { stock_item_id: string; item_name: string; quantity: number; unit_value: number; total_value: number; part_code?: string | null; requires_code?: boolean | null }
 // Foto/arquivo do fechamento. Sobe pro armazenamento assim que é escolhido
 // (status 'ok' + path): se o celular recarregar o app ao abrir a câmera, a
 // foto não se perde e volta pra tela.
@@ -192,10 +192,15 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
     } catch { /* sem espaço / modo privado */ }
   }, [id, so, value, stockLines, extraPartsCost, uberCost, paymentLines, partsPaid, returnTotal, observations, guarantee, noGuaranteeReason, partsGuarantee, usedParts, hadUber])
 
+  // Peça que pede o código na instalação: a marcação do estoque ou, sem ela, o nome
+  const lineNeedsCode = (l: StockLine) => needsPartCode(l.item_name, tenant,
+    l.requires_code ?? stockItems.find(s => s.id === l.stock_item_id)?.requires_code ?? null)
+
   function addStockLine(item: any, quantity: number) {
     setStockLines(prev => [...prev, {
       stock_item_id: item.id, item_name: item.name, quantity,
       unit_value: Number(item.unit_value), total_value: quantity * Number(item.unit_value),
+      requires_code: item.requires_code ?? null,
     }])
     // Fechamento completo: a peça já entra na garantia (90 dias); o técnico só
     // muda o prazo se for diferente
@@ -308,7 +313,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
 
   async function handleSave() {
     // Motor, compressor, placa, resistência...: o código que está na peça (pra garantia)
-    const noCode = stockLines.find(l => needsPartCode(l.item_name, tenant) && splitCodes(l.part_code).length === 0)
+    const noCode = stockLines.find(l => lineNeedsCode(l) && splitCodes(l.part_code).length === 0)
     if (noCode) { setError(`Digite o código que está na peça "${noCode.item_name}".`); return }
     if (!isReturn && value <= 0) { setError('Informe o valor total recebido.'); return }
     if (isReturn && paidPart && chargedTotal <= 0) { setError('Informe quanto o cliente pagou (ou marque que ele não pagou a peça).'); return }
@@ -465,7 +470,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
                         className="p-1 text-red-400 hover:text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>
                     </div>
                   </div>
-                  {needsPartCode(l.item_name, tenant) && (
+                  {lineNeedsCode(l) && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
                         Código que está na peça *{l.quantity > 1 ? <span className="font-normal text-slate-500"> (um por peça, separados por vírgula)</span> : null}

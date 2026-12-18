@@ -12,12 +12,12 @@ export async function getStockItems(auxiliaryId?: string | null) {
   return data ?? []
 }
 
-export async function createStockItem(name: string, quantity: number, unitValue: number, auxiliaryId: string | null) {
+export async function createStockItem(name: string, quantity: number, unitValue: number, auxiliaryId: string | null, extra: Record<string, unknown> = {}) {
   const supabase = createClient()
   const tenant_id = await getMyTenantId()
   const { data, error } = await supabase
     .from('stock_items')
-    .insert({ name, quantity, unit_value: unitValue, auxiliary_id: auxiliaryId, tenant_id })
+    .insert({ name, quantity, unit_value: unitValue, auxiliary_id: auxiliaryId, tenant_id, ...extra })
     .select()
     .single()
   if (error) throw error
@@ -77,7 +77,10 @@ export async function addServiceOrderParts(
   // part_code (migration_v61) só vai quando tem código: assim salva mesmo sem a coluna
   const { error } = await supabase
     .from('service_order_parts')
-    .insert(parts.map(({ part_code, ...p }) => ({ ...p, ...(part_code?.trim() ? { part_code: part_code.trim() } : {}), service_order_id: serviceOrderId })))
+    .insert(parts.map(p => ({
+      stock_item_id: p.stock_item_id, item_name: p.item_name, quantity: p.quantity, unit_value: p.unit_value, total_value: p.total_value,
+      ...(p.part_code?.trim() ? { part_code: p.part_code.trim() } : {}), service_order_id: serviceOrderId,
+    })))
   if (error) throw error
 }
 

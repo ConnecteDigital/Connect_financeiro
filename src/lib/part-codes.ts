@@ -9,8 +9,11 @@ type TenantLike = { call_form_config?: any } | null | undefined
 
 export const partCodesOn = (tenant: TenantLike) => tenant?.call_form_config?.part_codes === true
 
-export function needsPartCode(itemName: string, tenant: TenantLike): boolean {
+// requiresCode: o que o gestor marcou no estoque ("Peça eletrônica — pede
+// código"). Sem marcação, vale o nome da peça (motor, placa, compressor...).
+export function needsPartCode(itemName: string, tenant: TenantLike, requiresCode?: boolean | null): boolean {
   if (!partCodesOn(tenant)) return false
+  if (requiresCode === true || requiresCode === false) return requiresCode
   const list = tenant?.call_form_config?.part_code_keywords
   const keywords: string[] = Array.isArray(list) && list.length ? list.map(String) : DEFAULT_KEYWORDS
   const n = norm(itemName)
