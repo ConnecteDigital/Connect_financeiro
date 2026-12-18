@@ -24,6 +24,7 @@ import ScheduleFields from '@/components/ScheduleFields'
 import { toastSuccess } from '@/components/Toast'
 import { mapsUrl } from '@/lib/maps'
 import { lookupCep } from '@/lib/cep'
+import MapButtons from '@/components/MapButtons'
 import { getRecentVisitFees, addRecentVisitFee } from '@/lib/recent-visit-fees'
 import { getStockItems, getServiceOrderParts, addServiceOrderParts, adjustStockQuantity, restorePreviousServiceOrderParts } from '@/lib/db/stock'
 import { navigationAddress } from '@/lib/address'
@@ -119,6 +120,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
   const [callCity, setCallCity] = useState('')
   const [callNeighborhood, setCallNeighborhood] = useState('')
   const [callCep, setCallCep] = useState('')
+  const [callState, setCallState] = useState('')   // UF (migration_v62)
   const [cepLoading, setCepLoading] = useState(false)
   const [cepError, setCepError] = useState(false)
   const [isApproved, setIsApproved] = useState(false)
@@ -223,6 +225,8 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
       setScheduledTime(call.scheduled_time ? String(call.scheduled_time).slice(0,5) : '')
       setCallAddress(call.call_address ?? '')
       setCallCity(call.call_city ?? '')
+      setCallCep(call.call_cep ?? call.client?.cep ?? '')
+      setCallState(call.call_state ?? call.client?.state ?? '')
       setCallNeighborhood(call.call_neighborhood ?? '')
       setAddressExtra({ number: call.address_number ?? '', complement: call.address_complement ?? '', reference: call.address_reference ?? '' })
       setDeviceModel(call.device_model ?? '')
@@ -593,6 +597,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
         setCallAddress(result.address)
         setCallNeighborhood(result.neighborhood)
         setCallCity(result.city)
+        setCallState(result.state)
       } else {
         setCepError(true)
       }
@@ -625,6 +630,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
         call_address: callAddress || null,
         call_city: callCity || null,
         call_neighborhood: callNeighborhood || null,
+        ...(isRodrigues ? { call_cep: callCep.replace(/\D/g, '') || null, call_state: callState || null } : {}),
         ...(isRodrigues ? {
           device_brand: (deviceBrand === 'Outra' ? deviceBrandOther : deviceBrand) || null,
           appliance_type: applianceType || null,
@@ -962,12 +968,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
                   </div>
                 )}
                 {isRodrigues && callAddress && (
-                  <a href={mapsUrl(navigationAddress({ address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity }))}
-                    target="_blank" rel="noopener noreferrer"
-                    className="mt-2 flex items-center justify-center gap-2 text-sm font-bold px-4 py-3 rounded-xl bg-blue-600 text-white hover:bg-blue-700 active:scale-[0.98] transition shadow-sm">
-                    <Navigation className="w-4 h-4" />
-                    Abrir no Waze
-                  </a>
+                  <MapButtons verify parts={{ address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity, state: callState, cep: callCep }} />
                 )}
               </div>
               {isRodrigues && (

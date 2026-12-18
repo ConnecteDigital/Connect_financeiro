@@ -22,6 +22,7 @@ import { useCallOrigins } from '@/lib/use-call-origins'
 import { useTenant } from '@/lib/tenant-context'
 import { createClient } from '@/lib/supabase/client'
 import { mapsUrl } from '@/lib/maps'
+import MapButtons from '@/components/MapButtons'
 import { lookupCep } from '@/lib/cep'
 import { getRecentVisitFees, addRecentVisitFee } from '@/lib/recent-visit-fees'
 import { getStockItems, addServiceOrderParts, adjustStockQuantity } from '@/lib/db/stock'
@@ -545,6 +546,8 @@ export default function NovoChamadoPage() {
         call_address: callAddress || null,
         call_city: callCity || null,
         call_neighborhood: callNeighborhood || null,
+        // CEP e estado: o mapa acha o endereço certo (migration_v62)
+        ...(isRodrigues ? { call_cep: callCep.replace(/\D/g, '') || null, call_state: newClient.state || null } : {}),
         contact_cpf: contactCpf || null,
         solicitante: solicitante || null,
         driver: scheduledDriver || null,
@@ -1033,6 +1036,7 @@ export default function NovoChamadoPage() {
                     if (c.neighborhood) setCallNeighborhood(c.neighborhood)
                     if (c.address) setCallAddress(c.address)
                     if (c.state) setNewClient(p => ({ ...p, state: c.state }))
+                    if (c.cep) setCallCep(c.cep)
                     setAddressExtra({ number: c.address_number ?? '', complement: c.address_complement ?? '', reference: c.address_reference ?? '' })
                     setClientSearch('')
                   }}
@@ -1167,12 +1171,7 @@ export default function NovoChamadoPage() {
                 </div>
               )}
               {isRodrigues && callAddress && (
-                <a href={mapsUrl(navigationAddress({ address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity }))}
-                  target="_blank" rel="noopener noreferrer"
-                  className="mt-2 flex items-center justify-center gap-2 text-sm font-bold px-4 py-3 rounded-xl bg-blue-600 text-white hover:bg-blue-700 active:scale-[0.98] transition shadow-sm">
-                  <Navigation className="w-4 h-4" />
-                  Abrir no Waze
-                </a>
+                <MapButtons verify parts={{ address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity, state: newClient.state, cep: callCep }} />
               )}
             </div>
           </div>
@@ -1241,12 +1240,7 @@ export default function NovoChamadoPage() {
                   </div>
                 )}
                 {isRodrigues && callAddress && (
-                  <a href={mapsUrl(navigationAddress({ address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity }))}
-                    target="_blank" rel="noopener noreferrer"
-                    className="mt-2 flex items-center justify-center gap-2 text-sm font-bold px-4 py-3 rounded-xl bg-blue-600 text-white hover:bg-blue-700 active:scale-[0.98] transition shadow-sm">
-                    <Navigation className="w-4 h-4" />
-                    Abrir no Waze
-                  </a>
+                  <MapButtons verify parts={{ address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity, state: newClient.state, cep: callCep }} />
                 )}
               </div>
               <div className="sm:col-span-2">

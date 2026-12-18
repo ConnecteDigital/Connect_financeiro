@@ -74,6 +74,7 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
       origin: 'Retorno', service_category: m.previous.trim() || null,
       call_address: m.address.trim() || null, address_number: m.number.trim() || null,
       call_neighborhood: m.neighborhood.trim() || null, call_city: m.city.trim() || null,
+      call_cep: m.cep.replace(/\D/g, '') || null,
       appliance_type: m.appliance || null, device_brand: m.brand || null,
     })
     setTecnicoId('')
@@ -136,6 +137,8 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
         service_category: original.service_category ?? null,
         call_address: original.call_address ?? null,
         call_city: original.call_city ?? null,
+        ...(original.call_cep ? { call_cep: original.call_cep } : {}),
+        ...(original.call_state ? { call_state: original.call_state } : {}),
         call_neighborhood: original.call_neighborhood ?? null,
         address_number: original.address_number ?? null,
         address_complement: original.address_complement ?? null,

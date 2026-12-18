@@ -10,6 +10,7 @@ import { ArrowLeft, Lock, Navigation, CalendarClock, Wrench, CheckCircle, Printe
 import { createClient } from '@/lib/supabase/client'
 import PhotoGallery from '@/components/PhotoGallery'
 import ChangeOutcome from '@/components/ChangeOutcome'
+import MapButtons from '@/components/MapButtons'
 import EditAttendance from '@/components/EditAttendance'
 import OsRefunds from '@/components/OsRefunds'
 import ServiceTimer from '@/components/ServiceTimer'
@@ -76,6 +77,7 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
   const addressParts = {
     address: call.call_address, number: call.address_number, complement: call.address_complement,
     neighborhood: call.call_neighborhood, city: call.call_city,
+    state: call.call_state ?? call.client?.state, cep: call.call_cep ?? call.client?.cep,
   }
   const fullAddress = formatAddress(addressParts)
 
@@ -135,11 +137,7 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Endereço</p>
             <p className="text-slate-800 mt-0.5">📍 {fullAddress}</p>
             {call.address_reference && <p className="text-sm text-slate-500 mt-0.5">Referência: {call.address_reference}</p>}
-            <a href={mapsUrl(navigationAddress(addressParts))} target="_blank" rel="noopener noreferrer"
-              className="mt-3 flex items-center justify-center gap-2 text-sm font-bold px-4 py-3 rounded-xl bg-blue-600 text-white hover:bg-blue-700 active:scale-[0.98] transition shadow-sm">
-              <Navigation className="w-4 h-4" />
-              Abrir no Waze
-            </a>
+            <MapButtons parts={addressParts} />
           </div>
         )}
 
