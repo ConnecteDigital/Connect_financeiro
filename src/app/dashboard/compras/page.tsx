@@ -47,6 +47,8 @@ export default function ComprasPage() {
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'todas' | 'garantia' | 'vencidas'>('todas')
+  // Compras com todas as peças já instaladas vão pra aba "Usadas" (não acumula na lista)
+  const [tab, setTab] = useState<'mao' | 'usadas'>('mao')
   const [form, setForm] = useState<{ purchase: PartPurchase | null } | null>(null)
   const [stock, setStock] = useState<StockOption[]>([])
   // Peças instaladas nos serviços com o código digitado pelo técnico
@@ -79,14 +81,23 @@ export default function ComprasPage() {
   // Arquivos usados por mais de uma compra (mesma nota): não apaga do armazenamento
   const sharedPaths = (except: string) => new Set(all.filter(p => p.id !== except).flatMap(p => p.files.map(f => f.path)))
 
+  const usedUp = (p: PartPurchase) => { const u = alloc.byPurchase.get(p.id); return !!u && u.available.length === 0 && u.used.length > 0 }
+  const usedList = all.filter(usedUp)
+  const handList = all.filter(p => !usedUp(p))
+  const tabList = tab === 'usadas' ? usedList : handList
+
   const q = norm(query.trim())
-  const shown = all.filter(p => {
+  const matches = (p: PartPurchase) => !q || norm([p.item_name, p.part_code, p.supplier, p.invoice_number, p.notes].filter(Boolean).join(' ')).includes(q)
+  const inFilter = (p: PartPurchase) => {
     const w = warrantyOf(p)
     if (filter === 'garantia' && !w.active) return false
     if (filter === 'vencidas' && w.active) return false
-    return !q || norm([p.item_name, p.part_code, p.supplier, p.invoice_number, p.notes].filter(Boolean).join(' ')).includes(q)
-  })
-  const activeCount = all.filter(p => warrantyOf(p).active).length
+    return true
+  }
+  const shown = tabList.filter(p => inFilter(p) && matches(p))
+  // Na busca: avisa se tem resultado na outra aba
+  const otherHits = q ? (tab === 'usadas' ? handList : usedList).filter(p => inFilter(p) && matches(p)).length : 0
+  const activeCount = tabList.filter(p => warrantyOf(p).active).length
   const installedShown = q ? installed.filter(i => norm(`${i.part_code} ${i.item_name} ${i.client}`).includes(q)) : []
   const totals = shown.reduce((t, p) => { const u = alloc.byPurchase.get(p.id); return { avail: t.avail + (u?.available.length ?? 0), used: t.used + (u?.used.length ?? 0) } }, { avail: 0, used: 0 })
 
@@ -125,12 +136,30 @@ export default function ComprasPage() {
         {query && <button type="button" aria-label="Limpar busca" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-zinc-400"><X className="w-4 h-4" /></button>}
       </div>
 
+      <div className="grid grid-cols-2 gap-2">
+        {([['mao', `Na mão (${handList.length})`, PackageCheck, 'emerald'], ['usadas', `Usadas (${usedList.length})`, Wrench, 'violet']] as const).map(([v, l, Icon, c]) => (
+          <button key={v} type="button" onClick={() => setTab(v)}
+            className={`flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold border transition ${tab === v
+              ? (c === 'emerald' ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'bg-violet-600 border-violet-600 text-white shadow-sm')
+              : 'bg-white border-zinc-200 text-zinc-600'}`}>
+            <Icon className="w-4 h-4" /> {l}
+          </button>
+        ))}
+      </div>
+
       <div className="flex bg-zinc-100 rounded-xl p-1">
-        {([['todas', `Todas (${all.length})`], ['garantia', `Na garantia (${activeCount})`], ['vencidas', `Vencidas (${all.length - activeCount})`]] as const).map(([v, l]) => (
+        {([['todas', `Todas (${tabList.length})`], ['garantia', `Na garantia (${activeCount})`], ['vencidas', `Vencidas (${tabList.length - activeCount})`]] as const).map(([v, l]) => (
           <button key={v} type="button" onClick={() => setFilter(v)}
             className={`flex-1 py-2 rounded-lg text-xs sm:text-sm font-semibold transition ${filter === v ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{l}</button>
         ))}
       </div>
+
+      {otherHits > 0 && (
+        <button type="button" onClick={() => setTab(tab === 'usadas' ? 'mao' : 'usadas')}
+          className="w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800">
+          Mais {otherHits} compra{otherHits === 1 ? '' : 's'} com essa busca na aba {tab === 'usadas' ? '"Na mão"' : '"Usadas"'} · ver
+        </button>
+      )}
 
       {q && shown.length > 0 && (
         <p className="text-xs text-zinc-600 px-1"><b className="text-emerald-700">{totals.avail} disponíve{totals.avail === 1 ? 'l' : 'is'}</b> · <b className="text-violet-700">{totals.used} já usada{totals.used === 1 ? '' : 's'}</b></p>
@@ -153,8 +182,10 @@ export default function ComprasPage() {
       ) : shown.length === 0 ? (
         <div className="text-center py-12 bg-white rounded-2xl border border-zinc-100 text-zinc-400">
           <Receipt className="w-10 h-10 mx-auto mb-2 opacity-30" />
-          <p className="text-sm">{query || filter !== 'todas' ? 'Nenhuma compra encontrada' : 'Nenhuma nota registrada ainda'}</p>
-          {!query && filter === 'todas' && (
+          <p className="text-sm">{query || filter !== 'todas' ? 'Nenhuma compra encontrada'
+            : tab === 'usadas' ? 'Nenhuma compra com todas as peças usadas ainda'
+            : all.length ? 'Nenhuma peça na mão: todas já foram usadas' : 'Nenhuma nota registrada ainda'}</p>
+          {!query && filter === 'todas' && tab === 'mao' && !all.length && (
             <button type="button" onClick={() => setForm({ purchase: null })} className="mt-2 text-sm font-semibold" style={{ color: 'var(--primary)' }}>Registrar a primeira nota</button>
           )}
         </div>
@@ -184,8 +215,8 @@ export default function ComprasPage() {
 
                 {/* Disponíveis e já usadas */}
                 {units && (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="rounded-xl bg-emerald-50/60 border border-emerald-100 px-3 py-2">
+                  <div className={`grid gap-2 ${tab === 'usadas' ? '' : 'sm:grid-cols-2'}`}>
+                    {tab !== 'usadas' && <div className="rounded-xl bg-emerald-50/60 border border-emerald-100 px-3 py-2">
                       <p className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wide flex items-center gap-1"><PackageCheck className="w-3.5 h-3.5" /> Disponíveis ({units.available.length})</p>
                       {serials && units.available.length > 0 ? (
                         <div className="flex flex-wrap gap-1 mt-1">
@@ -194,9 +225,9 @@ export default function ComprasPage() {
                       ) : (
                         <p className="text-xs text-emerald-800 mt-0.5">{units.available.length ? `${units.available.length} de ${units.total} na mão` : 'Nenhuma: todas já foram usadas'}</p>
                       )}
-                    </div>
+                    </div>}
                     <div className="rounded-xl bg-violet-50/60 border border-violet-100 overflow-hidden">
-                      <p className="px-3 pt-2 text-[11px] font-semibold text-violet-800 uppercase tracking-wide flex items-center gap-1"><Wrench className="w-3.5 h-3.5" /> Já usadas ({units.used.length})</p>
+                      <p className="px-3 pt-2 text-[11px] font-semibold text-violet-800 uppercase tracking-wide flex items-center gap-1"><Wrench className="w-3.5 h-3.5" /> {tab === 'usadas' ? `Todas usadas (${units.used.length} de ${units.total})` : `Já usadas (${units.used.length})`}</p>
                       {units.used.length === 0
                         ? <p className="px-3 pb-2 text-xs text-violet-700">Nenhuma instalada ainda</p>
                         : units.used.map((u, i) => <InstallRow key={`${u.install.id}-${i}`} i={u.install} code={u.code} compact />)}
