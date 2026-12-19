@@ -155,7 +155,7 @@ function paymentConditions(sos: any[]): string | null {
 }
 
 // Outro aparelho do mesmo atendimento (group_id): com OS (aprovado) ou sem (orçamento)
-export interface GroupEntry { call: any; so: any | null }
+export interface GroupEntry { call: any; so: any | null; notes?: string | null }   // notes: o que o técnico escreveu ao resolver um retorno
 
 const defectOf = (call: any) => serviceWithoutAppliance(call.service_category, call.appliance_type, call.device_brand)
 const applianceName = (call: any) => call.appliance_type || 'Aparelho'
@@ -171,8 +171,10 @@ export function rodriguesOsDoc(tenant: any, call: any, so: any, kind: OsDocKind 
   const header = base.header
   const clientName = base.clientName
   const approved: { call: any; so: any }[] = [{ call, so }, ...group.filter(g => g.so).map(g => ({ call: g.call, so: g.so }))]
-  const refused = group.filter(g => !g.so && g.call.status !== 'agendado' && g.call.status !== 'cancelado')
-  const multi = approved.length + refused.length > 1
+  // Retorno resolvido sem cobrança (sem OS): sai como "retorno em garantia"
+  const returns = group.filter(g => !g.so && g.call.status === 'retorno')
+  const refused = group.filter(g => !g.so && !['agendado', 'cancelado', 'retorno'].includes(g.call.status))
+  const multi = approved.length + refused.length + returns.length > 1
   const desc = (so.observations ?? '').trim()
 
   if (!multi) {
@@ -209,15 +211,22 @@ export function rodriguesOsDoc(tenant: any, call: any, so: any, kind: OsDocKind 
   approved.forEach((a, i) => {
     const d = (a.so.observations ?? '').trim()
     blocks.push({
-      title: `Aparelho ${i + 1}: ${applianceName(a.call)}${refused.length ? ' (aprovado)' : ''}`,
+      title: `Aparelho ${i + 1}: ${applianceName(a.call)}${a.call.return_of_call_id ? ' (retorno em garantia)' : refused.length ? ' (aprovado)' : ''}`,
       fields: [['Marca', a.call.device_brand], ['Modelo', a.call.device_model], ['Defeito', defectOf(a.call)]],
       text: kind === 'laudo' ? (d ? `Serviço realizado: ${d}` : 'Serviço realizado conforme descrito abaixo.') : null,
+    })
+  })
+  returns.forEach((r, i) => {
+    blocks.push({
+      title: `Aparelho ${approved.length + i + 1}: ${applianceName(r.call)} (retorno em garantia)`,
+      fields: [['Marca', r.call.device_brand], ['Modelo', r.call.device_model], ['Serviço anterior', defectOf(r.call)]],
+      text: [`Retorno em garantia, sem cobrança.`, String(r.notes ?? '').trim() ? `Resolvido: ${String(r.notes).trim()}` : ''].filter(Boolean).join('\n'),
     })
   })
   refused.forEach((r, i) => {
     const value = Number(r.call.quote_value || 0)
     blocks.push({
-      title: `Aparelho ${approved.length + i + 1}: ${applianceName(r.call)} (orçamento, não aprovado)`,
+      title: `Aparelho ${approved.length + returns.length + i + 1}: ${applianceName(r.call)} (orçamento, não aprovado)`,
       fields: [['Marca', r.call.device_brand], ['Modelo', r.call.device_model], ['Defeito', defectOf(r.call)], ['Valor do orçamento', value > 0 ? BRL(value) : null]],
       text: String(r.call.quote_description ?? '').trim()
         ? `Orçamento: ${String(r.call.quote_description).trim()}`

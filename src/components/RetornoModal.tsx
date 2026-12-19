@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search, X, Loader2, ArrowLeft, UserPlus } from 'lucide-react'
 import { useTenant } from '@/lib/tenant-context'
-import { APPLIANCE_BRANDS, applianceTypesFor } from '@/lib/service-config'
+import { APPLIANCE_BRANDS, applianceTypesFor, servicesForAppliance, rodriguesServiceLabel } from '@/lib/service-config'
 import { lookupCep } from '@/lib/cep'
 import { searchApprovedCalls, createCall } from '@/lib/db/calls'
 import { createServiceOrder, syncOsAutoExpenses } from '@/lib/db/service-orders'
@@ -14,6 +14,10 @@ import { getStockItems, addServiceOrderParts, adjustStockQuantity } from '@/lib/
 import { formatAddress } from '@/lib/address'
 import StockPartPicker from '@/components/StockPartPicker'
 import { toastSuccess } from '@/components/Toast'
+import { getServiceTypes } from '@/lib/db/service-types'
+import { createClient } from '@/lib/supabase/client'
+import MoneyInput from '@/components/MoneyInput'
+import ExtraAppliancesEditor, { type ExtraAppliance } from '@/components/ExtraAppliancesEditor'
 
 interface PartLine { stock_item_id: string; item_name: string; quantity: number; unit_value: number; total_value: number }
 
@@ -51,6 +55,12 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
   const [manual, setManual] = useState(false)
   const [m, setM] = useState({ name: '', phone: '', cep: '', address: '', number: '', neighborhood: '', city: '', appliance: '', brand: '', previous: '' })
   const [cepLoading, setCepLoading] = useState(false)
+  // Outro aparelho no mesmo local (orçamento novo) junto com o retorno (migration_v63)
+  const multiAppliance = tenant?.call_form_config?.multi_appliance === true
+  const [extras, setExtras] = useState<ExtraAppliance[]>([])
+  const [extraFee, setExtraFee] = useState(0)
+  const [serviceNames, setServiceNames] = useState<string[]>([])
+  const [serviceCats, setServiceCats] = useState<Record<string, string | null>>({})
   // CEP com 8 dígitos: completa rua, bairro e cidade
   async function onCep(value: string) {
     const digits = value.replace(/\D/g, '').slice(0, 8)
@@ -85,6 +95,10 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
     Promise.all([getAuxiliaries(), getStockItems()])
       .then(([aux, stock]) => { setAuxiliaries(aux); setStockItems(stock) })
       .catch(console.error)
+    getServiceTypes().then((sts: any[]) => {
+      setServiceNames(sts.map(s => s.name))
+      setServiceCats(Object.fromEntries(sts.map(s => [s.name, s.category ?? null])))
+    }).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -118,6 +132,10 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
       const tecnico = tecnicos.find(a => a.id === tecnicoId)
       const scheduled = mode === 'agendar'
       if (scheduled && !tecnicoId) { setError('Escolha o técnico.'); setSaving(false); return }
+      const extraList = scheduled && multiAppliance ? extras : []
+      const missing = extraList.findIndex(a => !a.appliance)
+      if (missing >= 0) { setError(`Escolha qual é o aparelho ${missing + 2} (ou toque em "Tirar").`); setSaving(false); return }
+      const groupId = extraList.length > 0 ? crypto.randomUUID() : null
       const paid = !scheduled && lines.length > 0 ? partsPaid : null
       // Sem chamado original no sistema: o retorno aponta pra ele mesmo, e o
       // resto (fila, comissão, sem Google Ads) segue igual a qualquer retorno
@@ -148,7 +166,48 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
         technician_id: tecnicoId || null,
         driver: tecnico?.name ?? null,
         notes: description || null,
+        ...(groupId ? { group_id: groupId } : {}),
       })
+
+      // Outro(s) aparelho(s) no mesmo local: chamado novo (orçamento), mesmo horário e técnico
+      for (const [i, a] of extraList.entries()) {
+        const brand = (a.brand === 'Outra' ? a.brandOther : a.brand).trim()
+        const extra = await createCall({
+          date,
+          scheduled_date: date,
+          scheduled_time: time || null,
+          status: 'agendado',
+          group_id: groupId,
+          client_id: original.client_id ?? null,
+          contact_name: original.contact_name ?? original.client?.name ?? null,
+          contact_phone: original.contact_phone ?? original.client?.phone ?? null,
+          origin: 'Direto',
+          call_channel: original.call_channel ?? null,
+          service_category: rodriguesServiceLabel(a.appliance, brand, a.service) || null,
+          appliance_type: a.appliance,
+          device_brand: brand || null,
+          ...(a.model.trim() ? { device_model: a.model.trim() } : {}),
+          call_address: original.call_address ?? null,
+          call_city: original.call_city ?? null,
+          ...(original.call_cep ? { call_cep: original.call_cep } : {}),
+          ...(original.call_state ? { call_state: original.call_state } : {}),
+          call_neighborhood: original.call_neighborhood ?? null,
+          address_number: original.address_number ?? null,
+          address_complement: original.address_complement ?? null,
+          address_reference: original.address_reference ?? null,
+          technician_id: tecnicoId || null,
+          driver: tecnico?.name ?? null,
+          // Retorno não cobra taxa; o aparelho novo pode cobrar (só no primeiro)
+          visit_fee: i === 0 && extraFee > 0 ? extraFee : null,
+        })
+        if (a.photos.length > 0) {
+          const storage = createClient().storage.from('chamados-anexos')
+          await Promise.all(a.photos.map(({ file }, j) => {
+            const safe = file.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
+            return storage.upload(`${extra.id}/${Date.now() + j}_${safe}`, file).catch(console.error)
+          }))
+        }
+      }
 
       // Agendado: o técnico completa peças e pagamento ao finalizar
       if (scheduled) {
@@ -386,6 +445,20 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
                 placeholder={mode === 'agendar' ? 'O que o cliente reclamou...' : 'O que o cliente reclamou e o que foi feito...'}
                 className="w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none" />
             </div>
+
+            {mode === 'agendar' && multiAppliance && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-slate-700">Outro aparelho no mesmo local? <span className="text-slate-400 font-normal">(orçamento novo, junto com o retorno)</span></p>
+                <ExtraAppliancesEditor value={extras} onChange={setExtras}
+                  servicesFor={a => servicesForAppliance(serviceNames, serviceCats, a, tenant)} inputCls={inputCls} />
+                {extras.length > 0 && (
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1.5">Taxa de visita do outro aparelho (R$) <span className="text-slate-400 font-normal">(opcional; o retorno não cobra)</span></label>
+                    <MoneyInput min="0" step="0.01" value={extraFee || ''} onChange={e => setExtraFee(Number(e.target.value))} className={inputCls} />
+                  </div>
+                )}
+              </div>
+            )}
 
             {error && <p className="text-sm text-red-500">{error}</p>}
 

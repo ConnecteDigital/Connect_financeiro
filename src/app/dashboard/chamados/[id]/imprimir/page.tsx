@@ -106,9 +106,17 @@ function ImprimirContent({ id }: { id: string }) {
     createClient().from('calls')
       .select('*, service_orders(*, items:service_order_items(*))')
       .eq('group_id', call.group_id).neq('id', call.id).order('created_at')
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (error) { console.error(error); return }
-        if (alive) setGroup((data ?? []).map((c: any) => ({ call: c, so: c.service_orders?.[0] ?? null })))
+        const calls = (data ?? []) as any[]
+        // Retorno resolvido sem OS: o que o técnico escreveu ao resolver
+        const retIds = calls.filter(c => c.status === 'retorno' && !c.service_orders?.[0]).map(c => c.id)
+        const notes = new Map<string, string>()
+        if (retIds.length) {
+          const { data: vs } = await createClient().from('service_visits').select('call_id, notes, finished_at').in('call_id', retIds).not('finished_at', 'is', null)
+          for (const v of ((vs ?? []) as any[]).sort((a, b) => String(a.finished_at).localeCompare(String(b.finished_at)))) if (v.notes) notes.set(v.call_id, v.notes)
+        }
+        if (alive) setGroup(calls.map(c => ({ call: c, so: c.service_orders?.[0] ?? null, notes: notes.get(c.id) ?? null })))
       })
     return () => { alive = false }
   }, [isRodrigues, call])
