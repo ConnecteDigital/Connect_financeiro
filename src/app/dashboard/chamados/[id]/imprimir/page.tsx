@@ -33,6 +33,8 @@ function ImprimirContent({ id }: { id: string }) {
   const isRodrigues = tenant?.call_form_config?.rodrigues_custom === true
   const [parts, setParts] = useState<any[]>([])
   const [group, setGroup] = useState<GroupEntry[]>([])
+  // Retorno: de qual serviço é (data e nº da OS do chamado original)
+  const [originalCall, setOriginalCall] = useState<{ date?: string | null; os_number?: string | null } | null>(null)
   const [tecnicoName, setTecnicoName] = useState('')
   // Rodrigues: o mesmo serviço sai como Ordem de serviço, Orçamento ou
   // Laudo técnico (modelo novo), ou como Certificado de garantia
@@ -92,12 +94,23 @@ function ImprimirContent({ id }: { id: string }) {
   }
   const osShare = useSheetShare(docRef,
     `${docKind === 'os' ? 'OS' : docKind === 'orcamento' ? 'Orcamento' : 'Laudo'}-${osNum}`.replace(/[^a-zA-Z0-9._-]+/g, '_'), `${kindLabel} ${osNum}`,
-    JSON.stringify([call?.id, call?.service_orders?.[0]?.updated_at ?? call?.service_orders?.[0]?.total_value, tenant?.id, photos.length, docKind, group.map(g => `${g.call.id}:${g.call.status}:${g.so?.total_value ?? ''}`).join(','), signature?.signed_at ?? '', tecSignature ? 1 : 0]),
+    JSON.stringify([call?.id, call?.service_orders?.[0]?.updated_at ?? call?.service_orders?.[0]?.total_value, tenant?.id, photos.length, docKind, group.map(g => `${g.call.id}:${g.call.status}:${g.so?.total_value ?? ''}`).join(','), parts.length, originalCall?.os_number ?? '', signature?.signed_at ?? '', tecSignature ? 1 : 0]),
     isRodrigues && isSheet && !!call?.service_orders?.[0])
 
   useEffect(() => {
     getCall(id).then(setCall).catch(console.error).finally(() => setLoading(false))
   }, [id])
+
+  useEffect(() => {
+    const orig = call?.return_of_call_id
+    if (!isRodrigues || !orig || orig === call.id) return
+    createClient().from('calls').select('date, scheduled_date, service_orders(os_number, date)').eq('id', orig).maybeSingle()
+      .then(({ data }) => {
+        if (!data) return
+        const so0 = (data as any).service_orders?.[0]
+        setOriginalCall({ date: so0?.date ?? (data as any).scheduled_date ?? (data as any).date, os_number: so0?.os_number ?? null })
+      })
+  }, [isRodrigues, call])
 
   // Vários aparelhos no mesmo local (group_id): os outros saem na mesma nota
   useEffect(() => {
@@ -301,10 +314,10 @@ function ImprimirContent({ id }: { id: string }) {
       {isRodrigues && docKind !== 'certificado' ? (
         <>
           <div className="max-w-3xl mx-auto px-3">
-            <ScaledSheet width={DOC_WIDTH}><RodriguesDocument {...rodriguesOsDoc(tenant, call, so, docKind, group)} photos={photos} clientSignature={signature?.image} signerSignature={tecSignature} /></ScaledSheet>
+            <ScaledSheet width={DOC_WIDTH}><RodriguesDocument {...rodriguesOsDoc(tenant, call, so, docKind, group, { parts, original: originalCall })} photos={photos} clientSignature={signature?.image} signerSignature={tecSignature} /></ScaledSheet>
           </div>
           <div style={{ position: 'fixed', left: -10000, top: 0 }} aria-hidden>
-            <div ref={docRef}><RodriguesDocument {...rodriguesOsDoc(tenant, call, so, docKind, group)} photos={photos} clientSignature={signature?.image} signerSignature={tecSignature} /></div>
+            <div ref={docRef}><RodriguesDocument {...rodriguesOsDoc(tenant, call, so, docKind, group, { parts, original: originalCall })} photos={photos} clientSignature={signature?.image} signerSignature={tecSignature} /></div>
           </div>
         </>
       ) : (

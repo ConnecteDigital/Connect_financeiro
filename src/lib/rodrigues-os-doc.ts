@@ -166,7 +166,46 @@ const applianceName = (call: any) => call.appliance_type || 'Aparelho'
 // Vários aparelhos no mesmo local (group): os aprovados saem juntos, cada um
 // com a sua parte, e os valores somam; o que não foi aprovado entra como
 // orçamento (o que precisa fazer e o valor), sem somar no total.
-export function rodriguesOsDoc(tenant: any, call: any, so: any, kind: OsDocKind = 'os', group: GroupEntry[] = []): RodriguesDocProps {
+// Retorno: as peças lançadas na OS e o chamado original (pra nota dizer de qual serviço é o retorno)
+export interface ReturnInfo { parts?: any[]; original?: { date?: string | null; os_number?: string | null } | null }
+
+const ptDay = (d?: string | null) => d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-BR') : ''
+
+// Nota do retorno: diz que é retorno, de qual serviço, e separa a peça
+// cobrada do serviço (o total é sempre o que o técnico recebeu)
+function returnParts(call: any, so: any, ret: ReturnInfo | undefined) {
+  const total = Number(so.total_value || 0)
+  const desc = (so.observations ?? '').trim()
+  const parts = (ret?.parts ?? []).map((p: any) => ({ name: String(p.item_name ?? 'Peça'), quantity: Number(p.quantity || 1), unit_price: Number(p.unit_value ?? 0) }))
+  const partsSum = parts.reduce((t, p) => t + p.quantity * p.unit_price, 0)
+  const paid = call.return_parts_paid === true && parts.length > 0 && total > 0
+  const preSystem = call.return_of_call_id === call.id
+  const original = ret?.original
+  const block = {
+    title: 'Retorno',
+    fields: [
+      ['Referente ao serviço', preSystem ? 'Atendido antes do sistema' : [original?.os_number, original?.date ? `feito em ${ptDay(original.date)}` : ''].filter(Boolean).join(' · ') || null],
+    ] as [string, string | null][],
+    text: total <= 0 ? 'Retorno em garantia, sem cobrança.'
+      : paid ? (total - partsSum > 0.009 ? 'Retorno em garantia. O cliente pagou a peça trocada e o serviço.' : 'Retorno em garantia. O cliente pagou somente a peça trocada.')
+      : 'Retorno em garantia, com serviço cobrado.',
+  }
+  let items: { description: string; quantity: number; unit_price: number }[] | null = null
+  if (paid && partsSum <= total + 0.009) {
+    // Peça cobrada numa linha, serviço (o resto do total) em outra
+    items = parts.map(p => ({ description: `Peça: ${p.name}`, quantity: p.quantity, unit_price: p.unit_price }))
+    const service = Math.round((total - partsSum) * 100) / 100
+    if (service > 0) items.push({ description: desc || 'Serviço', quantity: 1, unit_price: service })
+    else if (desc) items[0] = { ...items[0], description: `${items[0].description} (${desc})` }
+  } else if (total <= 0) {
+    // Garantia: o que foi feito, sem valor, e as peças trocadas sem custo pro cliente
+    items = [{ description: desc || 'Retorno em garantia', quantity: 1, unit_price: 0 },
+      ...parts.map(p => ({ description: `Peça em garantia: ${p.name}`, quantity: p.quantity, unit_price: 0 }))]
+  }
+  return { block, items }
+}
+
+export function rodriguesOsDoc(tenant: any, call: any, so: any, kind: OsDocKind = 'os', group: GroupEntry[] = [], ret?: ReturnInfo): RodriguesDocProps {
   const base = callDocBase(tenant, call)
   const header = base.header
   const clientName = base.clientName
@@ -180,21 +219,27 @@ export function rodriguesOsDoc(tenant: any, call: any, so: any, kind: OsDocKind 
   if (!multi) {
     const guarantee = osGuarantee(so)
     const conditions = paymentConditions([so])
-    return {
-      header,
-      title: `${OS_DOC_KINDS.find(k => k.key === kind)!.label} ${so.os_number ?? ''}`.trim(),
-      date: so.date ? new Date(so.date + 'T12:00:00').toLocaleDateString('pt-BR') : '',
-      client: base.client,
-      info: base.info,
-      items: osItems(call, so),
+    const isReturn = !!call.return_of_call_id
+    const r = isReturn ? returnParts(call, so, ret) : null
+    const blocks: NonNullable<RodriguesDocProps['blocks']> = [
+      ...(r ? [r.block] : []),
       // Laudo: o parecer do técnico (o que foi encontrado e feito) em destaque
-      blocks: kind === 'laudo' ? [{
+      ...(kind === 'laudo' ? [{
         title: 'Parecer técnico',
         text: [
           call.service_category ? `Defeito apresentado: ${defectOf(call) || call.service_category}` : '',
           desc ? `Serviço realizado: ${desc}` : 'Serviço realizado conforme descrito abaixo.',
         ].filter(Boolean).join('\n\n'),
-      }] : undefined,
+      }] : []),
+    ]
+    return {
+      header,
+      title: `${OS_DOC_KINDS.find(k => k.key === kind)!.label} ${so.os_number ?? ''}${isReturn ? ' · Retorno' : ''}`.trim(),
+      date: so.date ? new Date(so.date + 'T12:00:00').toLocaleDateString('pt-BR') : '',
+      client: base.client,
+      info: isReturn ? base.info.map(([l, v]) => (l === 'Defeito' ? ['Serviço anterior', v] : [l, v]) as [string, string | null | undefined]) : base.info,
+      items: r?.items ?? osItems(call, so),
+      blocks: blocks.length ? blocks : undefined,
       discount: Number(so.discount || 0),
       payment: conditions ? { conditions } : null,
       guarantee,
