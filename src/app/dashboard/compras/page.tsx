@@ -327,7 +327,8 @@ function StockSearch({ stock, value, onPick }: { stock: StockOption[]; value: st
 
 // Lançar a nota inteira de uma vez: número, data, loja, garantia e o PDF uma
 // vez só, e cada peça só com código (ou nº de série) e quantidade. Ou importa
-// o XML da nota e vem tudo preenchido. Editando uma compra, é uma peça só.
+// o XML da nota e vem tudo preenchido. Editando uma compra, dá pra acrescentar
+// a peça que faltou: ela entra com a mesma nota, data, loja, garantia e arquivos.
 function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose, onSaved }: {
   purchase: PartPurchase | null
   stock: StockOption[]
@@ -341,6 +342,9 @@ function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose,
     stockId: purchase.stock_item_id ?? '', name: purchase.item_name, code: purchase.part_code ?? '',
     quantity: String(purchase.quantity), cost: purchase.unit_cost ? String(purchase.unit_cost) : '',
   } : {})])
+  // Editando: a 1ª linha é a compra que está sendo editada; as outras são peças novas da mesma nota
+  const [editKey] = useState(() => lines[0].key)
+  const isEditLine = (l: Line) => !!purchase && l.key === editKey
   const [date, setDate] = useState(purchase?.purchase_date ?? today())
   const [days, setDays] = useState<number>(purchase?.guarantee_days ?? 90)
   const [supplier, setSupplier] = useState(purchase?.supplier ?? '')
@@ -402,6 +406,7 @@ function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose,
     if (!filled.length) { setError('Coloque pelo menos uma peça.'); return }
     const noName = filled.findIndex(l => !l.name.trim())
     if (noName >= 0) { setError(`Diga qual é a peça ${filled.length > 1 ? `da linha ${noName + 1}` : ''}.`.replace(' .', '.')); return }
+    if (purchase && filled[0]?.key !== editKey) { setError('Diga qual é a peça (a primeira).'); return }
     setBusy(true); setError('')
     try {
       const ids: string[] = []
@@ -410,16 +415,19 @@ function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose,
         ids.push(await savePurchase({
           stock_item_id: l.stockId || null, item_name: l.name, part_code: l.code, quantity: qty, unit_cost: Number(l.cost) || 0,
           purchase_date: date, supplier, invoice_number: invoice, guarantee_days: days, notes,
-        }, purchase?.id))
-        if (!purchase && l.addToStock && l.stockId) await adjustStockQuantity(l.stockId, qty)
+        }, isEditLine(l) ? purchase!.id : undefined))
+        if (!isEditLine(l) && l.addToStock && l.stockId) await adjustStockQuantity(l.stockId, qty)
       }
       if (newFiles.length || removed.length) {
         const files = await savePurchaseFiles(ids[0], keep, removed, newFiles, shared)
         await setPurchaseFiles(ids.slice(1), files)
-      } else if (!purchase && keep.length) {
-        await setPurchaseFiles(ids, keep)
+      } else if (keep.length) {
+        // Peças novas da nota ficam com os mesmos arquivos
+        const targets = purchase ? ids.slice(1) : ids
+        if (targets.length) await setPurchaseFiles(targets, keep)
       }
-      onSaved(purchase ? 'Compra atualizada!' : `Nota registrada: ${ids.length} peça${ids.length !== 1 ? 's' : ''}!`)
+      const added = purchase ? ids.length - 1 : 0
+      onSaved(purchase ? `Compra atualizada!${added ? ` +${added} peça${added !== 1 ? 's' : ''} nesta nota` : ''}` : `Nota registrada: ${ids.length} peça${ids.length !== 1 ? 's' : ''}!`)
     } catch (e) {
       console.error(e)
       setError(purchaseErrorMessage(e, 'Não foi possível salvar.'))
@@ -466,7 +474,7 @@ function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose,
               style={days === d ? { background: 'var(--primary)' } : {}}>{l}</button>
           ))}
         </div>
-        <p className="text-xs text-zinc-500 mt-1.5">Vale até <b>{ptDate(w.until)}</b>{!purchase && lines.length > 1 ? ' (todas as peças desta nota)' : ''}</p>
+        <p className="text-xs text-zinc-500 mt-1.5">Vale até <b>{ptDate(w.until)}</b>{lines.length > 1 ? (purchase ? ' (esta peça e as novas)' : ' (todas as peças desta nota)') : ''}</p>
       </Field>
 
       {/* Peças da nota */}
@@ -476,8 +484,8 @@ function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose,
           return (
             <div key={l.key} className="rounded-xl border border-zinc-200 p-3 space-y-2.5">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-bold text-zinc-700 uppercase tracking-wide">{purchase ? 'Peça' : `Peça ${idx + 1}`}</p>
-                {!purchase && lines.length > 1 && (
+                <p className="text-xs font-bold text-zinc-700 uppercase tracking-wide">{purchase ? (isEditLine(l) ? 'Peça' : 'Peça nova desta nota') : `Peça ${idx + 1}`}</p>
+                {!isEditLine(l) && lines.length > 1 && (
                   <button type="button" aria-label="Tirar peça" onClick={() => setLines(prev => prev.filter(x => x.key !== l.key))} className="p-1 text-red-400"><Trash2 className="w-4 h-4" /></button>
                 )}
               </div>
@@ -498,7 +506,7 @@ function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose,
               </div>
               <Field label="Peça *"><input value={l.name} onChange={e => setLine(l.key, { name: e.target.value })} className={input} placeholder="Ex: Compressor Embraco 1/4" /></Field>
               {stock.length > 0 && <StockSearch stock={stock} value={l.stockId} onPick={id => pickStock(l.key, id)} />}
-              {!purchase && l.stockId && (
+              {!isEditLine(l) && l.stockId && (
                 <label className="flex items-center gap-2.5 cursor-pointer">
                   <input type="checkbox" checked={l.addToStock} onChange={e => setLine(l.key, { addToStock: e.target.checked })} className="w-4 h-4 accent-orange-500" />
                   <span className="text-xs text-zinc-700">Somar no estoque ({stock.find(s => s.id === l.stockId)?.owner})</span>
@@ -507,12 +515,10 @@ function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose,
             </div>
           )
         })}
-        {!purchase && (
-          <button type="button" onClick={() => setLines(prev => [...prev, newLine()])}
-            className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold border border-dashed border-zinc-300 text-zinc-600">
-            <Plus className="w-4 h-4" /> Outra peça desta nota
-          </button>
-        )}
+        <button type="button" onClick={() => setLines(prev => [...prev, newLine()])}
+          className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold border border-dashed border-zinc-300 text-zinc-600">
+          <Plus className="w-4 h-4" /> {purchase ? 'Esqueceu uma peça? Adicionar outra desta nota' : 'Outra peça desta nota'}
+        </button>
       </div>
 
       <Field label="Nota fiscal (foto ou PDF do e-mail)">
