@@ -184,6 +184,8 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
   const [applianceType, setApplianceType] = useState('')
   const [rodService, setRodService] = useState('')
   const [originalServiceCategory, setOriginalServiceCategory] = useState('')
+  // Vários aparelhos no mesmo local (migration_v63): remarcar um remarca os outros ainda agendados
+  const [groupId, setGroupId] = useState<string | null>(null)
   const [deviceBrand, setDeviceBrand] = useState('')
   const [technicianId, setTechnicianId] = useState('')
   const [durationMin, setDurationMin] = useState(60)
@@ -379,6 +381,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
       }
 
       setOriginalServiceCategory(call.service_category ?? '')
+      setGroupId(call.group_id ?? null)
       if (isRodrigues) {
         // Rodrigues: aparelho vem de appliance_type; o serviço é a categoria
         // da linha quando ela for um serviço cadastrado (e não o aparelho)
@@ -648,6 +651,26 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
         } : {}),
       })
       if (isRodrigues && visitFee > 0) addRecentVisitFee(visitFee)
+
+      // Outros aparelhos do mesmo atendimento que ainda estão agendados: mesmo dia, horário, técnico e endereço
+      if (isRodrigues && groupId && !isTecnico && callStatus === 'agendado') {
+        const { error: gErr } = await createClient().from('calls').update({
+          date: callDate,
+          scheduled_date: scheduledDate || null,
+          scheduled_time: scheduledTime || null,
+          technician_id: technicianId || auxiliaryId || null,
+          driver: callDriverName || null,
+          call_address: callAddress || null,
+          call_city: callCity || null,
+          call_neighborhood: callNeighborhood || null,
+          call_cep: callCep.replace(/\D/g, '') || null,
+          call_state: callState || null,
+          address_number: addressExtra.number || null,
+          address_complement: addressExtra.complement || null,
+          address_reference: addressExtra.reference || null,
+        }).eq('group_id', groupId).eq('status', 'agendado').neq('id', id)
+        if (gErr) console.error(gErr)
+      }
 
       // 2. Se aprovado, criar ou atualizar OS
       if (isApproved) {
@@ -954,7 +977,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
               </div>
               {isRodrigues && !isTecnico && (
                 <ScheduleFields auxiliaryId={technicianId || auxiliaryId} day={scheduledDate} time={scheduledTime}
-                  duration={durationMin} onDuration={setDurationMin} ignoreCallId={id} />
+                  duration={durationMin} onDuration={setDurationMin} ignoreCallId={id} ignoreGroupId={groupId} />
               )}
               <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">Endereço do Serviço</label>

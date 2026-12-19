@@ -88,23 +88,23 @@ export async function deleteScheduleBlock(id: string) {
 export interface Conflict { kind: 'chamado' | 'bloqueio'; label: string; range: string }
 
 export async function findScheduleConflicts(opts: {
-  auxiliaryId: string; day: string; time: string; durationMin: number; ignoreCallId?: string | null
+  auxiliaryId: string; day: string; time: string; durationMin: number; ignoreCallId?: string | null; ignoreGroupId?: string | null
 }): Promise<Conflict[]> {
-  const { auxiliaryId, day, time, durationMin, ignoreCallId } = opts
+  const { auxiliaryId, day, time, durationMin, ignoreCallId, ignoreGroupId } = opts
   if (!auxiliaryId || !day || !time) return []
   const start = toMin(time, 0), end = start + Math.max(durationMin || 60, 15)
   const overlaps = (s: number, e: number) => s < end && e > start
   const fmtT = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
   const supabase = createClient()
   const [{ data: calls }, blocks] = await Promise.all([
-    supabase.from('calls').select('id, contact_name, scheduled_time, duration_minutes, status, client:clients(name)')
+    supabase.from('calls').select(`id, contact_name, scheduled_time, duration_minutes, status, ${ignoreGroupId ? 'group_id, ' : ''}client:clients(name)`)
       .eq('technician_id', auxiliaryId).eq('status', 'agendado')
       .or(`scheduled_date.eq.${day},and(scheduled_date.is.null,date.eq.${day})`),
     getBlocksForRange(day, day, auxiliaryId),
   ])
   const out: Conflict[] = []
   for (const c of (calls ?? []) as any[]) {
-    if (c.id === ignoreCallId || !c.scheduled_time) continue
+    if (c.id === ignoreCallId || !c.scheduled_time || (ignoreGroupId && c.group_id === ignoreGroupId)) continue
     const s = toMin(c.scheduled_time, 0), e = s + (Number(c.duration_minutes) || 60)
     if (overlaps(s, e)) {
       const name = (Array.isArray(c.client) ? c.client[0] : c.client)?.name ?? c.contact_name ?? 'cliente'

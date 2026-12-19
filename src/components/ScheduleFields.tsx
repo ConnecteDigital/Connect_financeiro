@@ -15,13 +15,14 @@ const addMin = (t: string, min: number) => {
 // Cadastro de chamado (Rodrigues): quanto tempo o serviço deve levar e
 // aviso (só aviso, não trava) quando bate com outro chamado ou bloqueio
 // do técnico.
-export default function ScheduleFields({ auxiliaryId, day, time, duration, onDuration, ignoreCallId }: {
+export default function ScheduleFields({ auxiliaryId, day, time, duration, onDuration, ignoreCallId, ignoreGroupId }: {
   auxiliaryId: string
   day: string
   time: string
   duration: number
   onDuration: (m: number) => void
   ignoreCallId?: string | null
+  ignoreGroupId?: string | null   // outros aparelhos do mesmo atendimento não contam como conflito
 }) {
   const [conflicts, setConflicts] = useState<Conflict[]>([])
 
@@ -29,12 +30,12 @@ export default function ScheduleFields({ auxiliaryId, day, time, duration, onDur
     if (!auxiliaryId || !day || !time) { setConflicts([]); return }
     let alive = true
     const t = setTimeout(() => {
-      findScheduleConflicts({ auxiliaryId, day, time, durationMin: duration, ignoreCallId })
+      findScheduleConflicts({ auxiliaryId, day, time, durationMin: duration, ignoreCallId, ignoreGroupId })
         .then(c => { if (alive) setConflicts(c) })
         .catch(() => { if (alive) setConflicts([]) })
     }, 400)
     return () => { alive = false; clearTimeout(t) }
-  }, [auxiliaryId, day, time, duration, ignoreCallId])
+  }, [auxiliaryId, day, time, duration, ignoreCallId, ignoreGroupId])
 
   return (
     <div className="sm:col-span-2 space-y-2">

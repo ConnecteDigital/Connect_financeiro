@@ -23,7 +23,7 @@ function monthRange(offset: number) {
   return { start: localYmd(first), end: localYmd(last), label: first.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) }
 }
 
-const CALL_FIELDS = 'id, status, date, scheduled_date, scheduled_time, created_at, contact_name, service_category, call_address, address_number, call_neighborhood, return_of_call_id, client:clients(name)'
+const CALL_FIELDS = 'id, status, date, scheduled_date, scheduled_time, created_at, contact_name, service_category, call_address, address_number, call_neighborhood, return_of_call_id, group_id, client:clients(name)'
 
 const STATUS_PILL: Record<string, { label: string; cls: string }> = {
   agendado: { label: 'Agendado', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -103,6 +103,9 @@ export default function TecnicoHome() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [allCalls, setAllCalls] = useState<any[] | null>(null)
+  // Vários aparelhos no mesmo local (mesmo group_id): quantos são hoje
+  const groupSize = new Map<string, number>()
+  for (const c of today ?? []) if (c.group_id) groupSize.set(c.group_id, (groupSize.get(c.group_id) ?? 0) + 1)
 
   // Busca: carrega os chamados do técnico (último ano) na primeira vez que abre
   useEffect(() => {
@@ -148,7 +151,7 @@ export default function TecnicoHome() {
     const day = localYmd()
     createClient()
       .from('calls')
-      .select('id, status, date, scheduled_date, scheduled_time, created_at, contact_name, service_category, call_address, address_number, call_neighborhood, return_of_call_id, client:clients(name)')
+      .select('id, status, date, scheduled_date, scheduled_time, created_at, contact_name, service_category, call_address, address_number, call_neighborhood, return_of_call_id, group_id, client:clients(name)')
       .eq('status', 'agendado')
       .or(`scheduled_date.eq.${day},and(scheduled_date.is.null,date.eq.${day})`)
       .then(({ data }) => setToday((data ?? []).sort(compareQueue)))
@@ -266,6 +269,7 @@ export default function TecnicoHome() {
               const tags = (
                 <>
                   <span className={`ml-1.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold border align-middle ${CALL_KIND_STYLE[kind]}`}>{kind}</span>
+                  {c.group_id && (groupSize.get(c.group_id) ?? 0) > 1 && <span className="ml-1.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold border align-middle bg-sky-50 text-sky-700 border-sky-200">{groupSize.get(c.group_id)} aparelhos · mesmo local</span>}
                   {c.call_neighborhood && <span className="ml-1.5 text-xs font-normal text-zinc-500">{c.call_neighborhood}</span>}
                 </>
               )

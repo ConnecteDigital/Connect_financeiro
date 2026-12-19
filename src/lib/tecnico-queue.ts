@@ -23,6 +23,7 @@ interface QueueCall {
   scheduled_date: string | null
   scheduled_time: string | null
   created_at: string | null
+  group_id?: string | null   // vários aparelhos no mesmo local (migration_v63)
 }
 
 export const callDay = (c: { date: string; scheduled_date?: string | null }) => c.scheduled_date ?? c.date
@@ -105,7 +106,8 @@ export function computeLocks(calls: QueueCall[], openCallIds: Set<string>, today
     const day = callDay(c)
     if (openCallIds.has(c.id) || day < today) {
       locks.set(c.id, { locked: false, message: '' })
-    } else if (c.id === head?.id) {
+    } else if (c.id === head?.id || (!!c.group_id && c.group_id === head?.group_id && day === callDay(head))) {
+      // Outro aparelho do mesmo atendimento do primeiro da fila: libera junto
       const opensAt = unlockBefore > 0 && day === today && c.scheduled_time ? toMinutes(c.scheduled_time) - unlockBefore : null
       locks.set(c.id, opensAt !== null && nowMin < opensAt
         ? { locked: true, message: `Liberado às ${hhmm(Math.max(opensAt, 0))}` }
@@ -140,7 +142,7 @@ export function useTecnicoQueue(enabled: boolean) {
     if (!enabled) return
     const supabase = createClient()
     const [callsRes, visitsRes] = await Promise.all([
-      supabase.from('calls').select('id, date, scheduled_date, scheduled_time, created_at').eq('status', 'agendado'),
+      supabase.from('calls').select('id, date, scheduled_date, scheduled_time, created_at, group_id').eq('status', 'agendado'),
       supabase.from('service_visits').select('call_id, started_at, finished_at, outcome'),
     ])
     const allVisits = (visitsRes.data ?? []) as VisitInfo[]

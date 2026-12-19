@@ -50,6 +50,8 @@ export interface Tenant {
     /** Rodrigues: registro de compras de peças (nota e garantia do fornecedor) — migration_v60 */
     part_purchases?: boolean
     appliance_types?: string[]                           // aparelhos do chamado (padrão = lista completa)
+    multi_appliance?: boolean                            // agendamento com mais de um aparelho no mesmo local (migration_v63)
+    quote_on_refusal?: boolean                           // "Não aprovado": técnico digita o orçamento (sai na nota)
   } | null
 }
 

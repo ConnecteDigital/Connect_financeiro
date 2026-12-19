@@ -10,6 +10,7 @@ import { formatDuration } from '@/lib/business-hours'
 import { useTenant } from '@/lib/tenant-context'
 import { createClient } from '@/lib/supabase/client'
 import Portal from '@/components/Portal'
+import MoneyInput from '@/components/MoneyInput'
 
 const END_REASONS: { value: VisitOutcome; label: string; date: 'required' | 'optional' | 'none'; notes: boolean; time?: boolean }[] = [
   { value: 'orcamento', label: 'Orçamento — cliente vai decidir', date: 'none', notes: false },
@@ -26,6 +27,8 @@ const END_REASONS: { value: VisitOutcome; label: string; date: 'required' | 'opt
 // No login do técnico o "Encerrar serviço" é só pra serviço que NÃO foi fechado
 // ("Não tinha defeito" só onde a empresa ligou: call_form_config.reason_sem_defeito — Eletromark)
 const TECNICO_END_REASONS: VisitOutcome[] = ['nao_aprovou', 'sem_conserto', 'sem_defeito', 'pagou_somente_visita']
+// Motivos em que o técnico passou um orçamento (call_form_config.quote_on_refusal)
+const QUOTE_REASONS: VisitOutcome[] = ['nao_aprovou', 'orcamento', 'pagou_somente_visita']
 
 function timeOf(iso: string) {
   return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -34,11 +37,12 @@ function timeOf(iso: string) {
 // Iniciar / encerrar serviço (Rodrigues). O tempo nunca é guardado no
 // celular: o banco grava a hora de início e a tela só mostra quanto passou
 // desde então — fechar o app, trocar de aparelho etc. não perde nada.
-export default function ServiceTimer({ callId, status, onChanged, isReturn = false }: {
+export default function ServiceTimer({ callId, status, onChanged, isReturn = false, inGroup = false }: {
   callId: string
   status: string
   onChanged: () => void
   isReturn?: boolean   // retorno: tem o botão "Resolvido"
+  inGroup?: boolean    // um dos aparelhos de um atendimento com vários: o orçamento sai na nota final
 }) {
   const router = useRouter()
   const { isTecnico, tenant } = useTenant()
@@ -46,6 +50,10 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
   // "Pagou somente a taxa": o técnico diz como o cliente pagou (Rodrigues)
   const askFeePayment = tenant?.call_form_config?.visit_fee_payment_method === true
   const [feePay, setFeePay] = useState('')
+  // Cliente não aprovou: o orçamento que o técnico passou (sai na nota e fica no chamado — migration_v63)
+  const quoteOnRefusal = tenant?.call_form_config?.quote_on_refusal === true
+  const [quoteDesc, setQuoteDesc] = useState('')
+  const [quoteValue, setQuoteValue] = useState(0)
   const [visits, setVisits] = useState<any[]>([])
   const [loaded, setLoaded] = useState(false)
   const [now, setNow] = useState(() => Date.now())
@@ -154,6 +162,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
     : reasonCfg.time && !newTime ? 'Escolha o novo horário'
     : reasonCfg.notes && !notes.trim() ? 'Escreva uma observação'
     : askFeePayment && reasonCfg.value === 'pagou_somente_visita' && !feePay ? 'Escolha como o cliente pagou a taxa'
+    : quoteOnRefusal && inGroup && QUOTE_REASONS.includes(reasonCfg.value) && !quoteDesc.trim() ? 'Escreva o orçamento (o que precisa fazer)'
     : ''
   const canConfirmEnd = !missing
 
@@ -167,6 +176,10 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
     setBusy(true); setError('')
     try {
       await finishServiceVisit(callId, reasonCfg.value, notes, reasonCfg.date === 'none' ? undefined : (newDate || undefined), reasonCfg.time ? (newTime || undefined) : undefined)
+      if (quoteOnRefusal && QUOTE_REASONS.includes(reasonCfg.value) && (quoteDesc.trim() || quoteValue > 0)) {
+        const { error: qErr } = await createClient().rpc('set_call_quote', { p_call_id: callId, p_description: quoteDesc.trim(), p_value: quoteValue || 0 })
+        if (qErr) console.error(qErr)
+      }
       if (askFeePayment && reasonCfg.value === 'pagou_somente_visita' && feePay) {
         const { error: payErr } = await createClient().rpc('set_visit_fee_payment', { p_call_id: callId, p_method: feePay })
         if (payErr) console.error(payErr)
@@ -181,7 +194,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
         photos.forEach(p => URL.revokeObjectURL(p.preview))
       }
       setEndOpen(false)
-      setNotes(''); setNewDate(''); setNewTime(''); setReason(null); setPhotos([]); setFeePay('')
+      setNotes(''); setNewDate(''); setNewTime(''); setReason(null); setPhotos([]); setFeePay(''); setQuoteDesc(''); setQuoteValue(0)
       load()
       onChanged()
     } catch (e: any) {
@@ -403,6 +416,23 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+            {quoteOnRefusal && reasonCfg && QUOTE_REASONS.includes(reasonCfg.value) && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+                <p className="text-sm font-semibold text-amber-900">Orçamento passado ao cliente</p>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-600 mb-1">O que precisa fazer {inGroup ? '*' : '(opcional)'}</label>
+                  <textarea rows={2} value={quoteDesc} onChange={e => setQuoteDesc(e.target.value)}
+                    className="w-full border border-zinc-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none"
+                    placeholder="Ex: troca da placa eletrônica" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-600 mb-1">Valor do orçamento (R$)</label>
+                  <MoneyInput min="0" step="0.01" value={quoteValue || ''} onChange={e => setQuoteValue(Number(e.target.value))}
+                    className="w-full border border-zinc-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-400" />
+                </div>
+                <p className="text-[11px] text-amber-800">Fica guardado no chamado{inGroup ? ' e sai na nota junto com o outro aparelho' : ''}: se o cliente ligar de novo, já sabe o que fazer.</p>
               </div>
             )}
             {reasonCfg?.time && (

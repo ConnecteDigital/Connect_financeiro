@@ -15,7 +15,7 @@ import { createClient } from '@/lib/supabase/client'
 import RodriguesCertificado from '@/components/RodriguesCertificado'
 import RodriguesDocument, { DOC_WIDTH } from '@/components/RodriguesDocument'
 import ScaledSheet from '@/components/ScaledSheet'
-import { rodriguesOsDoc, OS_DOC_KINDS } from '@/lib/rodrigues-os-doc'
+import { rodriguesOsDoc, OS_DOC_KINDS, type GroupEntry } from '@/lib/rodrigues-os-doc'
 import { useSheetShare } from '@/lib/use-sheet-share'
 import { ArrowLeft, Share2, Loader2, FileImage, FileText, PenLine, CheckCircle2 } from 'lucide-react'
 
@@ -32,6 +32,7 @@ function ImprimirContent({ id }: { id: string }) {
   const sheetRef = useRef<HTMLDivElement>(null)
   const isRodrigues = tenant?.call_form_config?.rodrigues_custom === true
   const [parts, setParts] = useState<any[]>([])
+  const [group, setGroup] = useState<GroupEntry[]>([])
   const [tecnicoName, setTecnicoName] = useState('')
   // Rodrigues: o mesmo serviço sai como Ordem de serviço, Orçamento ou
   // Laudo técnico (modelo novo), ou como Certificado de garantia
@@ -91,12 +92,26 @@ function ImprimirContent({ id }: { id: string }) {
   }
   const osShare = useSheetShare(docRef,
     `${docKind === 'os' ? 'OS' : docKind === 'orcamento' ? 'Orcamento' : 'Laudo'}-${osNum}`.replace(/[^a-zA-Z0-9._-]+/g, '_'), `${kindLabel} ${osNum}`,
-    JSON.stringify([call?.id, call?.service_orders?.[0]?.updated_at ?? call?.service_orders?.[0]?.total_value, tenant?.id, photos.length, docKind, signature?.signed_at ?? '', tecSignature ? 1 : 0]),
+    JSON.stringify([call?.id, call?.service_orders?.[0]?.updated_at ?? call?.service_orders?.[0]?.total_value, tenant?.id, photos.length, docKind, group.map(g => `${g.call.id}:${g.call.status}:${g.so?.total_value ?? ''}`).join(','), signature?.signed_at ?? '', tecSignature ? 1 : 0]),
     isRodrigues && isSheet && !!call?.service_orders?.[0])
 
   useEffect(() => {
     getCall(id).then(setCall).catch(console.error).finally(() => setLoading(false))
   }, [id])
+
+  // Vários aparelhos no mesmo local (group_id): os outros saem na mesma nota
+  useEffect(() => {
+    if (!isRodrigues || !call?.group_id) return
+    let alive = true
+    createClient().from('calls')
+      .select('*, service_orders(*, items:service_order_items(*))')
+      .eq('group_id', call.group_id).neq('id', call.id).order('created_at')
+      .then(({ data, error }) => {
+        if (error) { console.error(error); return }
+        if (alive) setGroup((data ?? []).map((c: any) => ({ call: c, so: c.service_orders?.[0] ?? null })))
+      })
+    return () => { alive = false }
+  }, [isRodrigues, call])
 
   // Rodrigues: peças usadas e nome do técnico da OS, pro certificado
   useEffect(() => {
@@ -278,10 +293,10 @@ function ImprimirContent({ id }: { id: string }) {
       {isRodrigues && docKind !== 'certificado' ? (
         <>
           <div className="max-w-3xl mx-auto px-3">
-            <ScaledSheet width={DOC_WIDTH}><RodriguesDocument {...rodriguesOsDoc(tenant, call, so, docKind)} photos={photos} clientSignature={signature?.image} signerSignature={tecSignature} /></ScaledSheet>
+            <ScaledSheet width={DOC_WIDTH}><RodriguesDocument {...rodriguesOsDoc(tenant, call, so, docKind, group)} photos={photos} clientSignature={signature?.image} signerSignature={tecSignature} /></ScaledSheet>
           </div>
           <div style={{ position: 'fixed', left: -10000, top: 0 }} aria-hidden>
-            <div ref={docRef}><RodriguesDocument {...rodriguesOsDoc(tenant, call, so, docKind)} photos={photos} clientSignature={signature?.image} signerSignature={tecSignature} /></div>
+            <div ref={docRef}><RodriguesDocument {...rodriguesOsDoc(tenant, call, so, docKind, group)} photos={photos} clientSignature={signature?.image} signerSignature={tecSignature} /></div>
           </div>
         </>
       ) : (

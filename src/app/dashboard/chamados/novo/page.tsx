@@ -15,6 +15,7 @@ import { getAuxiliaries, createAuxiliary } from '@/lib/db/auxiliaries'
 import { getServiceTypes } from '@/lib/db/service-types'
 import { getServiceConfig, rodriguesServiceLabel } from '@/lib/service-config'
 import RodriguesApplianceSection from '@/components/RodriguesApplianceSection'
+import ExtraAppliancesEditor, { type ExtraAppliance } from '@/components/ExtraAppliancesEditor'
 import ScheduleFields from '@/components/ScheduleFields'
 import { channelsFor } from '@/lib/channels'
 import { toastSuccess } from '@/components/Toast'
@@ -396,6 +397,8 @@ export default function NovoChamadoPage() {
   // Rodrigues: um aparelho por chamado, com serviço opcional — por baixo,
   // uma única linha de serviço (categoria = serviço, ou o próprio aparelho)
   const [rodService, setRodService] = useState('')
+  // Outro(s) aparelho(s) no mesmo local: um chamado por aparelho, ligados pelo group_id (migration_v63)
+  const [extraAppliances, setExtraAppliances] = useState<ExtraAppliance[]>([])
 
   function setRodriguesSelection(appliance: string, service: string) {
     setApplianceType(appliance)
@@ -503,6 +506,13 @@ export default function NovoChamadoPage() {
       setError('Selecione a origem do chamado.')
       return
     }
+    const multiAppliance = isRodrigues && tenant?.call_form_config?.multi_appliance === true && isScheduled
+    const extras = multiAppliance ? extraAppliances : []
+    const missingAppliance = extras.findIndex(a => !a.appliance)
+    if (missingAppliance >= 0) {
+      setError(`Escolha qual é o aparelho ${missingAppliance + 2} (ou toque em "Tirar").`)
+      return
+    }
     setSaving(true)
     setError('')
     try {
@@ -530,7 +540,7 @@ export default function NovoChamadoPage() {
         }
       }
 
-      const call = await createCall({
+      const callPayload: Record<string, unknown> = {
         date: callDate,
         call_time: callTime || null,
         call_channel: callChannel || null,
@@ -563,8 +573,33 @@ export default function NovoChamadoPage() {
           address_complement: addressExtra.complement || null,
           address_reference: addressExtra.reference || null,
         } : {}),
-      })
+      }
+      const groupId = extras.length > 0 ? crypto.randomUUID() : null
+      const call = await createCall({ ...callPayload, ...(groupId ? { group_id: groupId } : {}) })
       if (isRodrigues && isScheduled && visitFee > 0) addRecentVisitFee(visitFee)
+
+      // Outros aparelhos: mesmo cliente, local, horário e técnico; a taxa de visita fica só no primeiro
+      for (const a of extras) {
+        const brand = (a.brand === 'Outra' ? a.brandOther : a.brand).trim()
+        const { device_model: _m, ...rest } = callPayload
+        void _m
+        const extra = await createCall({
+          ...rest,
+          group_id: groupId,
+          service_category: rodriguesServiceLabel(a.appliance, brand, a.service) || null,
+          appliance_type: a.appliance,
+          device_brand: brand || null,
+          ...(a.model.trim() ? { device_model: a.model.trim() } : {}),
+          visit_fee: null,
+        })
+        if (a.photos.length > 0) {
+          const storage = createClient().storage.from('chamados-anexos')
+          await Promise.all(a.photos.map(({ file }, i) => {
+            const safe = file.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
+            return storage.upload(`${extra.id}/${Date.now() + i}_${safe}`, file).catch(console.error)
+          }))
+        }
+      }
 
       if (isRodrigues && !isApproved) await uploadPendingFiles(call.id)
 
@@ -1286,6 +1321,7 @@ export default function NovoChamadoPage() {
 
         {/* Tipo(s) de serviço */}
         {isRodrigues ? (
+          <>
           <RodriguesApplianceSection
             appliance={applianceType}
             onApplianceChange={a => setRodriguesSelection(a, a && servicesForAppliance(categoryNames, serviceCats, a, tenant).includes(rodService) ? rodService : '')}
@@ -1299,6 +1335,11 @@ export default function NovoChamadoPage() {
             onLineChange={patch => setServiceLines(prev => prev.map((l, i) => i === 0 ? { ...l, ...patch } : l))}
             showValues={isApproved}
             inputCls={inputCls} />
+          {tenant?.call_form_config?.multi_appliance === true && isScheduled && applianceType && (
+            <ExtraAppliancesEditor value={extraAppliances} onChange={setExtraAppliances}
+              servicesFor={a => servicesForAppliance(categoryNames, serviceCats, a, tenant)} inputCls={inputCls} />
+          )}
+          </>
         ) : (
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-2">Tipo(s) de Serviço</label>
