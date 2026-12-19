@@ -114,11 +114,27 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
     return () => clearTimeout(t)
   }, [search])
 
+  // Atendimento com vários aparelhos (group_id): escolhe qual deu problema
+  // (um ou mais) — cada um vira um retorno separado, do chamado daquele aparelho
+  const [groupCalls, setGroupCalls] = useState<any[]>([])
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
   function pick(c: any) {
     setOriginal(c)
     setTecnicoId(c.technician_id ?? c.service_orders?.[0]?.auxiliary_id ?? '')
     setLines([])
+    setGroupCalls([]); setChosen(new Set([c.id]))
+    if (c.group_id) {
+      createClient().from('calls')
+        .select('*, client:clients(id, name, phone), service_orders(id, auxiliary_id)')
+        .eq('group_id', c.group_id).neq('id', c.id).in('status', ['aprovado', 'retorno']).order('created_at')
+        .then(({ data }) => setGroupCalls(data ?? []))
+    }
   }
+  const toggleChosen = (id: string) => setChosen(prev => {
+    const next = new Set(prev)
+    if (next.has(id)) { if (next.size > 1) next.delete(id) } else next.add(id)
+    return next
+  })
 
   const tecnicos = auxiliaries.filter(a => a.type === 'tecnico')
   const availableStock = stockItems.filter(i => (i.auxiliary_id ?? null) === (tecnicoId || null))
@@ -135,12 +151,16 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
       const extraList = scheduled && multiAppliance ? extras : []
       const missing = extraList.findIndex(a => !a.appliance)
       if (missing >= 0) { setError(`Escolha qual é o aparelho ${missing + 2} (ou toque em "Tirar").`); setSaving(false); return }
-      const groupId = extraList.length > 0 ? crypto.randomUUID() : null
+      // Aparelhos do atendimento que voltaram a dar problema (no "Registrar" é só o escolhido)
+      const originals = original.manual || !scheduled ? [original]
+        : [original, ...groupCalls].filter(c => chosen.has(c.id))
+      if (originals.length === 0) { setError('Escolha qual aparelho deu problema.'); setSaving(false); return }
+      const groupId = extraList.length + originals.length > 1 ? crypto.randomUUID() : null
       const paid = !scheduled && lines.length > 0 ? partsPaid : null
       // Sem chamado original no sistema: o retorno aponta pra ele mesmo, e o
       // resto (fila, comissão, sem Google Ads) segue igual a qualquer retorno
       const selfId = original.manual ? crypto.randomUUID() : null
-      const call = await createCall({
+      const returnPayload = (original: any, selfId: string | null) => ({
         ...(selfId ? { id: selfId } : {}),
         date,
         scheduled_date: date,
@@ -168,6 +188,8 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
         notes: description || null,
         ...(groupId ? { group_id: groupId } : {}),
       })
+      const call = await createCall(returnPayload(originals[0], selfId))
+      for (const o of originals.slice(1)) await createCall(returnPayload(o, null))
 
       // Outro(s) aparelho(s) no mesmo local: chamado novo (orçamento), mesmo horário e técnico
       for (const [i, a] of extraList.entries()) {
@@ -352,7 +374,10 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
                 <button key={c.id} type="button" onClick={() => pick(c)}
                   className="w-full text-left py-3 hover:bg-slate-50 transition px-1 rounded-lg">
                   <div className="flex justify-between gap-2">
-                    <p className="text-sm font-semibold text-slate-800 truncate">{c.client?.name ?? c.contact_name ?? 'Sem identificação'}</p>
+                    <p className="text-sm font-semibold text-slate-800 truncate">
+                      {c.client?.name ?? c.contact_name ?? 'Sem identificação'}
+                      {c.appliance_type && <span className="ml-1.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold border align-middle bg-sky-50 text-sky-700 border-sky-200">{c.appliance_type}</span>}
+                    </p>
                     <span className="text-xs text-slate-400 flex-shrink-0">{new Date(c.date + 'T12:00:00').toLocaleDateString('pt-BR')}</span>
                   </div>
                   <p className="text-xs text-slate-500 truncate mt-0.5">
@@ -370,6 +395,25 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
                 {[original.service_category, original.manual ? 'atendido antes do sistema' : `atendido em ${new Date(original.date + 'T12:00:00').toLocaleDateString('pt-BR')}`].filter(Boolean).join(' · ')}
               </p>
             </div>
+
+            {groupCalls.length > 0 && (
+              <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3 space-y-2">
+                <p className="text-sm font-semibold text-sky-900">Esse atendimento teve {groupCalls.length + 1} aparelhos. Qual deu problema?</p>
+                <div className="flex flex-wrap gap-2">
+                  {[original, ...groupCalls].map(c => {
+                    const on = chosen.has(c.id)
+                    const off = mode === 'registrar' && c.id !== original.id
+                    return (
+                      <button key={c.id} type="button" disabled={off} onClick={() => toggleChosen(c.id)}
+                        className={`px-3 py-2 rounded-xl text-sm font-semibold border transition disabled:opacity-40 ${on && !off ? 'bg-sky-600 border-sky-600 text-white' : 'bg-white border-slate-200 text-slate-600'}`}>
+                        {on && !off ? '✓ ' : ''}{c.appliance_type || 'Aparelho'}{c.device_brand ? ` ${c.device_brand}` : ''}
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="text-[11px] text-sky-800">{mode === 'registrar' ? 'No retorno já feito é um aparelho por vez.' : 'Pode marcar mais de um: cada um vira um retorno, no mesmo horário.'}</p>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2">
               {([['agendar', 'Agendar visita de retorno'], ['registrar', 'Registrar retorno já feito']] as const).map(([v, l]) => (
