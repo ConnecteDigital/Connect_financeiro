@@ -16,7 +16,7 @@ import { getAuxiliaries, createAuxiliary } from '@/lib/db/auxiliaries'
 import { getServiceTypes } from '@/lib/db/service-types'
 import { getServiceConfig, rodriguesServiceLabel } from '@/lib/service-config'
 import RodriguesApplianceSection from '@/components/RodriguesApplianceSection'
-import ExtraAppliancesEditor, { type ExtraAppliance } from '@/components/ExtraAppliancesEditor'
+import ExtraAppliancesEditor, { type ExtraAppliance, toExtraData, uploadExtraPhotos } from '@/components/ExtraAppliancesEditor'
 import ScheduleFields from '@/components/ScheduleFields'
 import { channelsFor } from '@/lib/channels'
 import { toastSuccess } from '@/components/Toast'
@@ -577,32 +577,10 @@ export default function NovoChamadoPage() {
           address_reference: addressExtra.reference || null,
         } : {}),
       }
-      const groupId = extras.length > 0 ? crypto.randomUUID() : null
-      const call = await createCall({ ...callPayload, ...(groupId ? { group_id: groupId } : {}) })
+      // Outros aparelhos no mesmo atendimento: ficam no mesmo chamado (uma OS só — migration_v64)
+      const call = await createCall({ ...callPayload, ...(extras.length > 0 ? { extra_appliances: toExtraData(extras) } : {}) })
       if (isRodrigues && isScheduled && visitFee > 0) addRecentVisitFee(visitFee)
-
-      // Outros aparelhos: mesmo cliente, local, horário e técnico; a taxa de visita fica só no primeiro
-      for (const a of extras) {
-        const brand = (a.brand === 'Outra' ? a.brandOther : a.brand).trim()
-        const { device_model: _m, ...rest } = callPayload
-        void _m
-        const extra = await createCall({
-          ...rest,
-          group_id: groupId,
-          service_category: rodriguesServiceLabel(a.appliance, brand, a.service) || null,
-          appliance_type: a.appliance,
-          device_brand: brand || null,
-          ...(a.model.trim() ? { device_model: a.model.trim() } : {}),
-          visit_fee: null,
-        })
-        if (a.photos.length > 0) {
-          const storage = createClient().storage.from('chamados-anexos')
-          await Promise.all(a.photos.map(({ file }, i) => {
-            const safe = file.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
-            return storage.upload(`${extra.id}/${Date.now() + i}_${safe}`, file).catch(console.error)
-          }))
-        }
-      }
+      if (extras.length > 0) await uploadExtraPhotos(call.id, extras)
 
       if (isRodrigues && !isApproved) await uploadPendingFiles(call.id)
 

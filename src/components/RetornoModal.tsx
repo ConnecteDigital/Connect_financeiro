@@ -493,7 +493,7 @@ export default function RetornoModal({ onClose }: { onClose: () => void }) {
             {mode === 'agendar' && multiAppliance && (
               <div className="space-y-2">
                 <p className="text-sm font-medium text-slate-700">Outro aparelho no mesmo local? <span className="text-slate-400 font-normal">(orçamento novo, junto com o retorno)</span></p>
-                <ExtraAppliancesEditor value={extras} onChange={setExtras}
+                <ExtraAppliancesEditor separate value={extras} onChange={setExtras}
                   servicesFor={a => servicesForAppliance(serviceNames, serviceCats, a, tenant)} inputCls={inputCls} />
                 {extras.length > 0 && (
                   <div>

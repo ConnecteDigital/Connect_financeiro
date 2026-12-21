@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Layers, ChevronRight, Receipt } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { callAppliances, hasExtraAppliances, applianceLabel, type ApplianceResult } from '@/lib/appliances'
 
 const BRL = (v: number) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -49,10 +50,38 @@ export default function ApplianceGroupBox({ call }: { call: any }) {
   }, [call])
 
   const hasQuote = !!(call.quote_description || Number(call.quote_value) > 0)
-  if (!hasQuote && siblings.length === 0) return null
+  // Vários aparelhos no mesmo chamado (mesma OS): lista e, depois do fechamento, o resultado de cada um
+  const multi = hasExtraAppliances(call)
+  const results: ApplianceResult[] | null = Array.isArray(call.service_orders?.[0]?.appliances) ? call.service_orders[0].appliances : null
+  const apps = results ?? callAppliances(call)
+  if (!hasQuote && siblings.length === 0 && !multi) return null
 
   return (
     <div className="space-y-3">
+      {multi && (
+        <div className="bg-white rounded-xl border border-sky-100 shadow-sm overflow-hidden">
+          <p className="px-4 py-2.5 text-sm font-semibold text-sky-800 bg-sky-50 border-b border-sky-100 flex items-center gap-1.5">
+            <Layers className="w-4 h-4" /> {apps.length} aparelhos neste atendimento (mesma OS)
+          </p>
+          <div className="divide-y divide-slate-50">
+            {apps.map((a: any, i: number) => (
+              <div key={i} className="flex items-start gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-800">{i + 1}. {applianceLabel(a)}{a.model ? <span className="font-normal text-slate-500"> · {a.model}</span> : null}</p>
+                  {a.defect && <p className="text-xs text-slate-500">Defeito: {a.defect}</p>}
+                  {results && a.description && <p className="text-xs text-slate-700 mt-0.5">{a.approved ? 'Feito: ' : 'Orçamento: '}{a.description}</p>}
+                </div>
+                {results && (
+                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border flex-shrink-0 ${a.approved ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                    {a.approved ? 'Aprovado' : 'Não aprovou'}{Number(a.value) > 0 ? ` · ${BRL(Number(a.value))}` : ''}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+          {!results && <p className="px-4 py-2 text-[11px] text-slate-500 border-t border-slate-50">Um atendimento só: no fechamento marque em cada aparelho se o cliente aprovou ou não.</p>}
+        </div>
+      )}
       {hasQuote && (
         <div className="bg-amber-50 rounded-xl border border-amber-200 p-4 text-sm space-y-1">
           <p className="text-amber-900 font-semibold flex items-center gap-2"><Receipt className="w-4 h-4" /> Orçamento passado ao cliente</p>

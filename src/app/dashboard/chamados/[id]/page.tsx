@@ -19,6 +19,7 @@ import { formatAddress, navigationAddress } from '@/lib/address'
 import { serviceWithoutAppliance } from '@/lib/service-config'
 import ServiceTimer from '@/components/ServiceTimer'
 import ApplianceGroupBox from '@/components/ApplianceGroupBox'
+import { callAppliances, hasExtraAppliances } from '@/lib/appliances'
 import TecnicoCallView from '@/components/TecnicoCallView'
 import { useTecnicoQueue } from '@/lib/tecnico-queue'
 import { paymentsFromOs, formatPaymentLine, osCardPending, osCardGross } from '@/lib/payments'
@@ -411,7 +412,7 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
 
       {isRodrigues ? (
         <>
-          <ServiceTimer callId={id} status={call.status} isReturn={!!call.return_of_call_id} inGroup={!!call.group_id}
+          <ServiceTimer callId={id} status={call.status} isReturn={!!call.return_of_call_id} inGroup={!!call.group_id || hasExtraAppliances(call)} appliances={callAppliances(call)}
             onChanged={() => getCall(id).then(setCall).catch(console.error)} />
 
           <ApplianceGroupBox call={call} />

@@ -38,12 +38,13 @@ function timeOf(iso: string) {
 // Iniciar / encerrar serviço (Rodrigues). O tempo nunca é guardado no
 // celular: o banco grava a hora de início e a tela só mostra quanto passou
 // desde então — fechar o app, trocar de aparelho etc. não perde nada.
-export default function ServiceTimer({ callId, status, onChanged, isReturn = false, inGroup = false }: {
+export default function ServiceTimer({ callId, status, onChanged, isReturn = false, inGroup = false, appliances = [] }: {
   callId: string
   status: string
   onChanged: () => void
   isReturn?: boolean   // retorno: tem o botão "Resolvido"
   inGroup?: boolean    // um dos aparelhos de um atendimento com vários: o orçamento sai na nota final
+  appliances?: { appliance: string; brand?: string | null }[]   // vários aparelhos na mesma OS: orçamento de cada um
 }) {
   const router = useRouter()
   const { isTecnico, tenant } = useTenant()
@@ -55,6 +56,18 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
   const quoteOnRefusal = tenant?.call_form_config?.quote_on_refusal === true
   const [quoteDesc, setQuoteDesc] = useState('')
   const [quoteValue, setQuoteValue] = useState(0)
+  // Vários aparelhos no mesmo chamado: um orçamento por aparelho
+  const multiQuote = appliances.length > 1
+  const [quoteParts, setQuoteParts] = useState<{ desc: string; value: number }[]>([])
+  const qp = (i: number) => quoteParts[i] ?? { desc: '', value: 0 }
+  const setQp = (i: number, patch: Partial<{ desc: string; value: number }>) =>
+    setQuoteParts(prev => appliances.map((_, j) => j === i ? { ...qp(j), ...patch } : (prev[j] ?? { desc: '', value: 0 })))
+  const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  // Junta os orçamentos num texto só (fica no chamado e sai na nota)
+  const composedQuote = () => multiQuote
+    ? appliances.map((a, i) => qp(i).desc.trim() ? `${a.appliance}${a.brand ? ` ${a.brand}` : ''}: ${qp(i).desc.trim()}${qp(i).value > 0 ? ` (${brl(qp(i).value)})` : ''}` : '').filter(Boolean).join('\n')
+    : quoteDesc.trim()
+  const composedValue = () => multiQuote ? appliances.reduce((t, _, i) => t + (qp(i).value || 0), 0) : quoteValue
   const [visits, setVisits] = useState<any[]>([])
   const [loaded, setLoaded] = useState(false)
   const [now, setNow] = useState(() => Date.now())
@@ -165,7 +178,8 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
     : reasonCfg.time && !newTime ? 'Escolha o novo horário'
     : reasonCfg.notes && !notes.trim() ? 'Escreva uma observação'
     : askFeePayment && reasonCfg.value === 'pagou_somente_visita' && !feePay ? 'Escolha como o cliente pagou a taxa'
-    : quoteOnRefusal && inGroup && QUOTE_REASONS.includes(reasonCfg.value) && !quoteDesc.trim() ? 'Escreva o orçamento (o que precisa fazer)'
+    : quoteOnRefusal && inGroup && !multiQuote && QUOTE_REASONS.includes(reasonCfg.value) && !quoteDesc.trim() ? 'Escreva o orçamento (o que precisa fazer)'
+    : quoteOnRefusal && multiQuote && reasonCfg.value === 'nao_aprovou' && appliances.some((_, i) => !qp(i).desc.trim()) ? 'Escreva o orçamento de cada aparelho'
     : ''
   const canConfirmEnd = !missing
 
@@ -179,8 +193,8 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
     setBusy(true); setError('')
     try {
       await finishServiceVisit(callId, reasonCfg.value, notes, reasonCfg.date === 'none' ? undefined : (newDate || undefined), reasonCfg.time ? (newTime || undefined) : undefined)
-      if (quoteOnRefusal && QUOTE_REASONS.includes(reasonCfg.value) && (quoteDesc.trim() || quoteValue > 0)) {
-        const { error: qErr } = await createClient().rpc('set_call_quote', { p_call_id: callId, p_description: quoteDesc.trim(), p_value: quoteValue || 0 })
+      if (quoteOnRefusal && QUOTE_REASONS.includes(reasonCfg.value) && (composedQuote() || composedValue() > 0)) {
+        const { error: qErr } = await createClient().rpc('set_call_quote', { p_call_id: callId, p_description: composedQuote(), p_value: composedValue() || 0 })
         if (qErr) console.error(qErr)
       }
       if (askFeePayment && reasonCfg.value === 'pagou_somente_visita' && feePay) {
@@ -197,7 +211,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
         photos.forEach(p => URL.revokeObjectURL(p.preview))
       }
       setEndOpen(false)
-      setNotes(''); setNewDate(''); setNewTime(''); setReason(null); setPhotos([]); setFeePay(''); setQuoteDesc(''); setQuoteValue(0)
+      setNotes(''); setNewDate(''); setNewTime(''); setReason(null); setPhotos([]); setFeePay(''); setQuoteDesc(''); setQuoteValue(0); setQuoteParts([])
       load()
       onChanged()
     } catch (e: any) {
@@ -425,6 +439,16 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
             {quoteOnRefusal && reasonCfg && QUOTE_REASONS.includes(reasonCfg.value) && (
               <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
                 <p className="text-sm font-semibold text-amber-900">Orçamento passado ao cliente</p>
+                {multiQuote ? appliances.map((a, i) => (
+                  <div key={i} className="rounded-lg bg-white border border-amber-100 p-2.5 space-y-2">
+                    <p className="text-xs font-bold text-zinc-700">{i + 1}. {a.appliance}{a.brand ? ` ${a.brand}` : ''}</p>
+                    <textarea rows={2} value={qp(i).desc} onChange={e => setQp(i, { desc: e.target.value })}
+                      className="w-full border border-zinc-200 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none"
+                      placeholder={reason === 'nao_aprovou' ? 'O que precisa fazer *' : 'O que precisa fazer'} />
+                    <MoneyInput min="0" step="0.01" value={qp(i).value || ''} onChange={e => setQp(i, { value: Number(e.target.value) })}
+                      className="w-full border border-zinc-200 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-400" placeholder="Valor do orçamento (R$)" />
+                  </div>
+                )) : (<>
                 <div>
                   <label className="block text-xs font-medium text-zinc-600 mb-1">O que precisa fazer {inGroup ? '*' : '(opcional)'}</label>
                   <textarea rows={2} value={quoteDesc} onChange={e => setQuoteDesc(e.target.value)}
@@ -436,6 +460,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
                   <MoneyInput min="0" step="0.01" value={quoteValue || ''} onChange={e => setQuoteValue(Number(e.target.value))}
                     className="w-full border border-zinc-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-400" />
                 </div>
+                </>)}
                 <p className="text-[11px] text-amber-800">Fica guardado no chamado{inGroup ? ' e sai na nota junto com o outro aparelho' : ''}: se o cliente ligar de novo, já sabe o que fazer.</p>
               </div>
             )}

@@ -15,6 +15,7 @@ import EditAttendance from '@/components/EditAttendance'
 import OsRefunds from '@/components/OsRefunds'
 import ServiceTimer from '@/components/ServiceTimer'
 import ApplianceGroupBox from '@/components/ApplianceGroupBox'
+import { callAppliances, hasExtraAppliances } from '@/lib/appliances'
 import { mapsUrl } from '@/lib/maps'
 import { formatAddress, navigationAddress } from '@/lib/address'
 import { getServiceOrderParts } from '@/lib/db/stock'
@@ -114,7 +115,7 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
     <div className="max-w-2xl mx-auto space-y-4">
       {header}
 
-      <ServiceTimer key={rev} callId={call.id} status={call.status} onChanged={onChanged} isReturn={!!call.return_of_call_id} inGroup={!!call.group_id} />
+      <ServiceTimer key={rev} callId={call.id} status={call.status} onChanged={onChanged} isReturn={!!call.return_of_call_id} inGroup={!!call.group_id || hasExtraAppliances(call)} appliances={callAppliances(call)} />
 
       <ApplianceGroupBox call={call} />
 

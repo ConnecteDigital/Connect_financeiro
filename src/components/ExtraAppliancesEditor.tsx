@@ -3,6 +3,9 @@
 import { useRef } from 'react'
 import { Plus, Trash2, Camera, Paperclip, X } from 'lucide-react'
 import RodriguesApplianceSection from '@/components/RodriguesApplianceSection'
+import { APPLIANCE_BRANDS } from '@/lib/service-config'
+import { createClient } from '@/lib/supabase/client'
+import type { ExtraApplianceData } from '@/lib/appliances'
 import { usePhotoEditor } from '@/components/PhotoEditor'
 
 export interface ExtraAppliance {
@@ -18,14 +21,39 @@ export interface ExtraAppliance {
 let seq = 0
 export const newExtraAppliance = (): ExtraAppliance => ({ key: `ap${++seq}`, appliance: '', brand: '', brandOther: '', model: '', service: '', photos: [] })
 
+// Pro banco (calls.extra_appliances, migration_v64) e de volta
+export function toExtraData(list: ExtraAppliance[]): ExtraApplianceData[] {
+  return list.filter(a => a.appliance).map(a => {
+    const brand = (a.brand === 'Outra' ? a.brandOther : a.brand).trim()
+    return { appliance: a.appliance, brand: brand || null, model: a.model.trim() || null, service: a.service.trim() || null }
+  })
+}
+export function fromExtraData(data: ExtraApplianceData[]): ExtraAppliance[] {
+  return data.map(d => {
+    const known = !d.brand || APPLIANCE_BRANDS.includes(d.brand)
+    return { ...newExtraAppliance(), appliance: d.appliance, brand: known ? (d.brand ?? '') : 'Outra', brandOther: known ? '' : (d.brand ?? ''), model: d.model ?? '', service: d.service ?? '' }
+  })
+}
+// Fotos dos outros aparelhos: vão pros anexos do mesmo chamado
+export async function uploadExtraPhotos(callId: string, list: ExtraAppliance[]) {
+  const storage = createClient().storage.from('chamados-anexos')
+  const all = list.flatMap(a => a.photos.map(p => ({ a, p })))
+  await Promise.all(all.map(({ a, p }, i) => {
+    const tag = a.appliance.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()
+    const safe = p.file.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
+    return storage.upload(`${callId}/${Date.now() + i}_${tag}_${safe}`, p.file).catch(console.error)
+  }))
+}
+
 // Outro(s) aparelho(s) no mesmo local (Rodrigues): cada um vira um chamado
 // próprio, ligado ao principal (mesmo cliente, endereço, horário e técnico),
 // pra poder aprovar um e o outro não. Na nota final saem juntos.
-export default function ExtraAppliancesEditor({ value, onChange, servicesFor, inputCls }: {
+export default function ExtraAppliancesEditor({ value, onChange, servicesFor, inputCls, separate = false }: {
   value: ExtraAppliance[]
   onChange: (v: ExtraAppliance[]) => void
   servicesFor: (appliance: string) => string[]
   inputCls: string
+  separate?: boolean   // retorno: o outro aparelho vira um chamado à parte
 }) {
   const set = (key: string, patch: Partial<ExtraAppliance>) => onChange(value.map(a => a.key === key ? { ...a, ...patch } : a))
   const remove = (a: ExtraAppliance) => {
@@ -65,7 +93,9 @@ export default function ExtraAppliancesEditor({ value, onChange, servicesFor, in
       </button>
       {value.length > 0 && (
         <p className="text-xs text-slate-500 px-1">
-          Cada aparelho fica com o seu atendimento (pode aprovar um e o outro não). Na nota final saem juntos; o que não for aprovado entra como orçamento. A taxa de visita é cobrada uma vez só.
+          {separate
+            ? 'Cada aparelho fica com o seu atendimento (pode aprovar um e o outro não). Na nota final saem juntos; o que não for aprovado entra como orçamento.'
+            : 'Todos os aparelhos ficam no mesmo atendimento e na mesma OS. No fechamento o técnico marca em cada um se aprovou (o que foi feito e o valor) ou não (o orçamento).'}
         </p>
       )}
     </div>

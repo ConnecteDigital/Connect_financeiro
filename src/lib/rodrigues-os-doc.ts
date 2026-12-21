@@ -3,6 +3,7 @@ import { docHeaderOf } from '@/lib/rodrigues-doc'
 import { paymentsFromOs } from '@/lib/payments'
 import { serviceWithoutAppliance } from '@/lib/service-config'
 import { cleanPartsGuarantee } from '@/lib/parts-guarantee'
+import { callAppliances, hasExtraAppliances, type ApplianceResult } from '@/lib/appliances'
 
 const BRL = (v: number) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -77,15 +78,21 @@ export function rodriguesVisitReportDoc(tenant: any, call: any, visits: any[], t
   const hm = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
   const notes = done.map(v => String(v.notes ?? '').trim()).filter(Boolean)
   const fee = Number(call.visit_fee || 0)
+  // Vários aparelhos no mesmo chamado: um quadro por aparelho
+  const multiApps = hasExtraAppliances(call) ? callAppliances(call) : null
   return {
     header: base.header,
     title: `${REPORT_TITLE[call.status] ?? 'Relatório de atendimento'}${call.call_number ? ` ${call.call_number}` : ''}`,
     date: when.toLocaleDateString('pt-BR'),
     client: base.client,
-    info: base.info,
+    info: multiApps ? [] : base.info,
     hideItems: true,
     items: [],
     blocks: [
+      ...(multiApps ?? []).map((a, i) => ({
+        title: `Aparelho ${i + 1}: ${a.appliance}`,
+        fields: [['Marca', a.brand], ['Modelo', a.model], ['Defeito', a.defect]] as [string, string | null | undefined][],
+      })),
       {
         title: 'Atendimento',
         fields: [
@@ -215,6 +222,46 @@ export function rodriguesOsDoc(tenant: any, call: any, so: any, kind: OsDocKind 
   const refused = group.filter(g => !g.so && !['agendado', 'cancelado', 'retorno'].includes(g.call.status))
   const multi = approved.length + refused.length + returns.length > 1
   const desc = (so.observations ?? '').trim()
+
+  // Vários aparelhos na MESMA OS (migration_v64): resultado de cada aparelho
+  const results: ApplianceResult[] | null = Array.isArray(so.appliances) && so.appliances.length > 1 ? so.appliances : null
+  if (results && group.length === 0) {
+    const anyRefused = results.some(r => !r.approved)
+    const blocks: NonNullable<RodriguesDocProps['blocks']> = results.map((r, i) => r.approved ? {
+      title: `Aparelho ${i + 1}: ${r.appliance}${anyRefused ? ' (aprovado)' : ''}`,
+      fields: [['Marca', r.brand], ['Modelo', r.model], ['Defeito', r.defect]] as [string, string | null | undefined][],
+      text: kind === 'laudo' && r.description ? `Serviço realizado: ${r.description}` : null,
+    } : {
+      title: `Aparelho ${i + 1}: ${r.appliance} (orçamento, não aprovado)`,
+      fields: [['Marca', r.brand], ['Modelo', r.model], ['Defeito', r.defect], ['Valor do orçamento', Number(r.value) > 0 ? BRL(Number(r.value)) : null]] as [string, string | null | undefined][],
+      text: r.description ? `Orçamento: ${r.description}` : 'Orçamento passado ao cliente, que não aprovou o serviço deste aparelho.',
+    })
+    const rawItems: any[] = so.items ?? []
+    const items = rawItems.length
+      ? rawItems.map((it: any) => ({ description: String(it.description ?? '').replace(/\s*\(valor fechado\)\s*$/i, ''), quantity: Number(it.quantity || 1), unit_price: Number(it.unit_price ?? 0) }))
+      : results.filter(r => r.approved).map(r => ({ description: `${r.appliance}: ${r.description}`, quantity: 1, unit_price: Number(r.value) || 0 }))
+    const conditions = paymentConditions([so])
+    const extra = [
+      so.has_no_guarantee ? (String(so.no_guarantee_reason ?? '').trim() || 'Serviço sem garantia.') : '',
+      desc,
+    ].filter(Boolean).join('\n\n')
+    return {
+      header,
+      title: `${OS_DOC_KINDS.find(k => k.key === kind)!.label} ${so.os_number ?? ''}`.trim(),
+      date: so.date ? new Date(so.date + 'T12:00:00').toLocaleDateString('pt-BR') : '',
+      client: base.client,
+      info: [],
+      blocks,
+      items,
+      discount: Number(so.discount || 0),
+      payment: conditions ? { conditions } : null,
+      guarantee: osGuarantee(so),
+      partsGuarantee: cleanPartsGuarantee(so.parts_guarantee),
+      extraInfo: extra || null,
+      extraTitle: 'Observações',
+      signatures: kind === 'os' ? [header.name, clientName] : [header.name],
+    }
+  }
 
   if (!multi) {
     const guarantee = osGuarantee(so)

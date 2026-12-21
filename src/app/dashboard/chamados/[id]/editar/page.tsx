@@ -20,6 +20,8 @@ import { useCallOrigins } from '@/lib/use-call-origins'
 import { useTenant } from '@/lib/tenant-context'
 import { getServiceConfig, APPLIANCE_BRANDS, APPLIANCE_TYPES, rodriguesServiceLabel } from '@/lib/service-config'
 import RodriguesApplianceSection from '@/components/RodriguesApplianceSection'
+import ExtraAppliancesEditor, { type ExtraAppliance, toExtraData, fromExtraData, uploadExtraPhotos } from '@/components/ExtraAppliancesEditor'
+import { extraAppliancesOf } from '@/lib/appliances'
 import ScheduleFields from '@/components/ScheduleFields'
 import { toastSuccess } from '@/components/Toast'
 import { mapsUrl } from '@/lib/maps'
@@ -186,6 +188,10 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
   const [originalServiceCategory, setOriginalServiceCategory] = useState('')
   // Vários aparelhos no mesmo local (migration_v63): remarcar um remarca os outros ainda agendados
   const [groupId, setGroupId] = useState<string | null>(null)
+  // Outros aparelhos no mesmo chamado / mesma OS (migration_v64)
+  const [extraApps, setExtraApps] = useState<ExtraAppliance[]>([])
+  const [hadExtras, setHadExtras] = useState(false)
+  const [isReturnCall, setIsReturnCall] = useState(false)
   const [deviceBrand, setDeviceBrand] = useState('')
   const [technicianId, setTechnicianId] = useState('')
   const [durationMin, setDurationMin] = useState(60)
@@ -382,6 +388,9 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
 
       setOriginalServiceCategory(call.service_category ?? '')
       setGroupId(call.group_id ?? null)
+      setExtraApps(fromExtraData(extraAppliancesOf(call)))
+      setHadExtras(extraAppliancesOf(call).length > 0)
+      setIsReturnCall(!!call.return_of_call_id)
       if (isRodrigues) {
         // Rodrigues: aparelho vem de appliance_type; o serviço é a categoria
         // da linha quando ela for um serviço cadastrado (e não o aparelho)
@@ -649,8 +658,11 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
           address_complement: addressExtra.complement || null,
           address_reference: addressExtra.reference || null,
         } : {}),
+        ...(isRodrigues && (hadExtras || extraApps.some(a => a.appliance)) ? { extra_appliances: toExtraData(extraApps) } : {}),
       })
       if (isRodrigues && visitFee > 0) addRecentVisitFee(visitFee)
+      if (extraApps.some(a => a.photos.length)) await uploadExtraPhotos(id, extraApps)
+      const multiOs = isRodrigues && extraApps.some(a => a.appliance)
 
       // Outros aparelhos do mesmo atendimento que ainda estão agendados: mesmo dia, horário, técnico e endereço
       if (isRodrigues && groupId && !isTecnico && callStatus === 'agendado') {
@@ -670,6 +682,13 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
           address_reference: addressExtra.reference || null,
         }).eq('group_id', groupId).eq('status', 'agendado').neq('id', id)
         if (gErr) console.error(gErr)
+      }
+
+      // Vários aparelhos na mesma OS: a OS (resultado de cada aparelho) é feita na tela de fechamento
+      if (isApproved && multiOs) {
+        if (isRodrigues) toastSuccess('Chamado atualizado! Agora complete a OS de cada aparelho.')
+        router.push(`/dashboard/chamados/${id}/finalizar`)
+        return
       }
 
       // 2. Se aprovado, criar ou atualizar OS
@@ -1018,6 +1037,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
 
         {/* Tipo(s) de serviço — seção única */}
         {isRodrigues ? (
+          <>
           <RodriguesApplianceSection
             appliance={applianceType}
             onApplianceChange={a => setRodriguesSelection(a, a && servicesForAppliance(categoryNames, serviceCats, a, tenant).includes(rodService) ? rodService : '')}
@@ -1029,8 +1049,14 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
             onServiceChange={sv => setRodriguesSelection(applianceType, sv)}
             line={serviceLines[0]}
             onLineChange={patch => setServiceLines(prev => prev.map((l, i) => i === 0 ? { ...l, ...patch } : l))}
-            showValues={isApproved}
+            showValues={isApproved && !extraApps.some(a => a.appliance)}
             inputCls="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-orange-400" />
+          {(tenant?.call_form_config?.multi_appliance === true || extraApps.length > 0) && applianceType && !isReturnCall && (
+            <ExtraAppliancesEditor value={extraApps} onChange={setExtraApps}
+              servicesFor={a => servicesForAppliance(categoryNames, serviceCats, a, tenant)}
+              inputCls="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-orange-400" />
+          )}
+          </>
         ) : (
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-2">Tipo(s) de Serviço</label>

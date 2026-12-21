@@ -3,6 +3,8 @@
 import { ownerNameOf } from '@/lib/greeting'
 import { usePhotoEditor } from '@/components/PhotoEditor'
 import PartsGuaranteeEditor from '@/components/PartsGuaranteeEditor'
+import ApplianceResultsEditor, { applianceResultsError } from '@/components/ApplianceResultsEditor'
+import { callAppliances, hasExtraAppliances, type ApplianceResult } from '@/lib/appliances'
 import { cleanPartsGuarantee, type PartGuarantee } from '@/lib/parts-guarantee'
 import MoneyInput from '@/components/MoneyInput'
 import { use, useEffect, useRef, useState } from 'react'
@@ -108,11 +110,15 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   const so = call?.service_orders?.[0] ?? null
   // Retorno (garantia): não cobra o serviço, só a peça, se o cliente pagar
   const isReturn = !!call?.return_of_call_id
+  // Vários aparelhos na mesma OS (migration_v64): resultado de cada um
+  const [apps, setApps] = useState<ApplianceResult[]>([])
+  const multi = !isReturn && apps.length > 1
 
   // Só o login de técnico usa esta tela; o dono completa a OS em "Editar"
+  // (com vários aparelhos na mesma OS o gestor também completa por aqui)
   useEffect(() => {
-    if (!tenantLoading && !isTecnico) router.replace(`/dashboard/chamados/${id}/editar`)
-  }, [tenantLoading, isTecnico, id, router])
+    if (!tenantLoading && !isTecnico && !loading && !(call && hasExtraAppliances(call) && !call.return_of_call_id)) router.replace(`/dashboard/chamados/${id}/editar`)
+  }, [tenantLoading, isTecnico, id, router, loading, call])
 
   // ── Rascunho: o que o técnico já preencheu fica guardado no aparelho até
   // concluir. Se o app recarregar (ex.: ao abrir a câmera), volta tudo.
@@ -133,6 +139,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
       if (typeof d.guarantee === 'string') setGuarantee(d.guarantee)
       if (typeof d.noGuaranteeReason === 'string') setNoGuaranteeReason(d.noGuaranteeReason)
       if (Array.isArray(d.partsGuarantee)) setPartsGuarantee(d.partsGuarantee)
+      if (Array.isArray(d.apps) && d.apps.length > 1) setApps(d.apps)
       if (d.usedParts) setUsedParts(d.usedParts)
       if (d.hadUber) setHadUber(d.hadUber)
     }
@@ -158,6 +165,11 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
       setCall(c)
       if (c.technician_id) setStockItems(await getStockItems(c.technician_id))
       const existing = c.service_orders?.[0]
+      if (Array.isArray(existing?.appliances) && existing.appliances.length > 1) setApps(existing.appliances)
+      else if (hasExtraAppliances(c) && !c.return_of_call_id) {
+        // O 1º já vem como aprovado (o técnico tocou em "Serviço aprovado"); os outros ele marca
+        setApps(callAppliances(c).map((a, i) => ({ ...a, approved: i === 0 ? true : null, description: '', value: 0 })))
+      }
       if (existing) {
         setValue(Number(existing.total_value ?? 0))
         setPaymentLines(paymentsFromOs(existing))
@@ -190,10 +202,10 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
     try {
       localStorage.setItem(draftKey(id), JSON.stringify({
         startedAt: startedAt.current || Date.now(), value, stockLines, extraPartsCost, uberCost, paymentLines, partsPaid,
-        returnTotal, observations, guarantee, noGuaranteeReason, partsGuarantee, usedParts, hadUber,
+        returnTotal, observations, guarantee, noGuaranteeReason, partsGuarantee, usedParts, hadUber, apps,
       }))
     } catch { /* sem espaço / modo privado */ }
-  }, [id, so, value, stockLines, extraPartsCost, uberCost, paymentLines, partsPaid, returnTotal, observations, guarantee, noGuaranteeReason, partsGuarantee, usedParts, hadUber])
+  }, [id, so, value, stockLines, extraPartsCost, uberCost, paymentLines, partsPaid, returnTotal, observations, guarantee, noGuaranteeReason, partsGuarantee, usedParts, hadUber, apps])
 
   // Peça que pede o código na instalação: a marcação do estoque ou, sem ela, o nome
   const lineNeedsCode = (l: StockLine) => needsPartCode(l.item_name, tenant,
@@ -284,7 +296,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   // Valor cobrado: o que foi digitado como recebido — no retorno também.
   // (Antes o retorno somava o valor da peça do estoque por cima do que o
   // técnico digitava, e a nota saía com a peça a mais.)
-  const chargedTotal = isReturn ? (returnTotal || 0) : value
+  const multiTotal = apps.filter(a => a.approved).reduce((t, a) => t + (Number(a.value) || 0), 0)
+  const chargedTotal = isReturn ? (returnTotal || 0) : multi ? multiTotal : value
   // Parte do retorno que é serviço (base da comissão): se o cliente pagou a
   // peça, ela já está dentro do total e é descontada; se foi garantia, não.
   const paidPart = partsPaid && partsTotal > 0   // só vale se tem peça lançada
@@ -318,7 +331,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
     // Motor, compressor, placa, resistência...: o código que está na peça (pra garantia)
     const noCode = stockLines.find(l => lineNeedsCode(l) && splitCodes(l.part_code).length === 0)
     if (noCode) { setError(`Digite o código que está na peça "${noCode.item_name}".`); return }
-    if (!isReturn && value <= 0) { setError('Informe o valor total recebido.'); return }
+    if (multi) { const err = applianceResultsError(apps); if (err) { setError(err); return } }
+    else if (!isReturn && value <= 0) { setError('Informe o valor total recebido.'); return }
     if (isReturn && paidPart && chargedTotal <= 0) { setError('Informe quanto o cliente pagou (ou marque que ele não pagou a peça).'); return }
     if (withGuarantee && !guarantee) { setError('Escolha a garantia.'); return }
     if (withGuarantee && guarantee === 'none' && !noGuaranteeReason.trim()) { setError('Escreva por que o serviço não tem garantia.'); return }
@@ -361,6 +375,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         payment_status: cardPending ? 'pendente' : 'pago',
         amount_paid: cardPending ? 0 : chargedTotal,
         remaining_amount: cardPending ? chargedTotal : 0,
+        // Vários aparelhos: o resultado de cada um (o não aprovado sai como orçamento na nota)
+        ...(multi ? { appliances: apps.map(a => ({ ...a, description: a.description.trim(), value: Number(a.value) || 0 })) } : {}),
       }
       const item = {
         quantity: 1,
@@ -371,16 +387,21 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         notes: null,
       }
 
+      // Vários aparelhos: uma linha por aparelho aprovado ("Geladeira: troca do compressor")
+      const items = multi
+        ? apps.filter(a => a.approved).map(a => ({ quantity: 1, description: `${a.appliance}: ${a.description.trim()}`, unit_price: Number(a.value) || 0, category: a.appliance, sub_options: null, notes: null }))
+        : [item]
+
       const supabase = createClient()
       let soId: string
       if (so) {
         await updateServiceOrder(so.id, orderData)
         await supabase.from('service_order_items').delete().eq('service_order_id', so.id)
-        const { error: itemErr } = await supabase.from('service_order_items').insert({ ...item, service_order_id: so.id })
+        const { error: itemErr } = await supabase.from('service_order_items').insert(items.map(it => ({ ...it, service_order_id: so.id })))
         if (itemErr) throw itemErr
         soId = so.id
       } else {
-        const order = await createServiceOrder(orderData, [item])
+        const order = await createServiceOrder(orderData, items)
         soId = order.id
       }
 
@@ -397,7 +418,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
       router.push(`/dashboard/chamados/${id}`)
     } catch (e: any) {
       console.error(e)
-      setError(/parts_guarantee/.test(e?.message ?? '') ? 'Pra salvar a garantia das peças, rode a migration_v36.sql no Supabase.' : /return_service_value/.test(e?.message ?? '') ? 'Pra cobrar serviço no retorno, rode a migration_v34.sql no Supabase.' : e?.message ? `Erro ao salvar: ${e.message}` : 'Erro ao salvar. Tente novamente.')
+      setError(/appliances/.test(e?.message ?? '') ? 'Pra salvar vários aparelhos na mesma OS, rode a migration_v64.sql no Supabase.' : /parts_guarantee/.test(e?.message ?? '') ? 'Pra salvar a garantia das peças, rode a migration_v36.sql no Supabase.' : /return_service_value/.test(e?.message ?? '') ? 'Pra cobrar serviço no retorno, rode a migration_v34.sql no Supabase.' : e?.message ? `Erro ao salvar: ${e.message}` : 'Erro ao salvar. Tente novamente.')
       setSaving(false)
     }
   }
@@ -441,6 +462,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
               <p className="text-xs text-slate-400 mt-1">Já com a peça, se o cliente pagou por ela. O sistema não soma nada por cima.</p>
             </div>
           </>
+        ) : multi ? (
+          <ApplianceResultsEditor value={apps} onChange={setApps} inputCls={inputCls} />
         ) : (
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">Valor total recebido (R$) *</label>
@@ -583,7 +606,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
         )}
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1.5">Descrição do serviço{strict ? ' *' : ''}</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1.5">{multi ? <>Observações <span className="font-normal text-slate-400">(opcional)</span></> : <>Descrição do serviço{strict ? ' *' : ''}</>}</label>
           <textarea rows={3} value={observations} onChange={e => setObservations(e.target.value)}
             placeholder="O que foi feito..." className={`${inputCls} resize-none`} />
         </div>
