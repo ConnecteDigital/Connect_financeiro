@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePhotoEditor } from '@/components/PhotoEditor'
 import Link from 'next/link'
 import { ArrowLeft, Plus, Search, X, Pencil, Trash2, FileText, Camera, Paperclip, ShieldCheck, ShieldOff, Loader2, Receipt, Wrench, FileUp, PackageCheck } from 'lucide-react'
 import { useTenant } from '@/lib/tenant-context'
@@ -359,6 +360,8 @@ function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose,
   const cameraRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const xmlRef = useRef<HTMLInputElement>(null)
+  // Zoom, enquadrar e cortar a foto antes de usar
+  const photoEd = usePhotoEditor()
 
   const setLine = (key: string, patch: Partial<Line>) => setLines(prev => prev.map(l => l.key === key ? { ...l, ...patch } : l))
 
@@ -526,8 +529,9 @@ function PurchaseForm({ purchase, stock, suppliers, knownNames, shared, onClose,
           <button type="button" onClick={() => cameraRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-orange-50 border border-orange-200 text-orange-600"><Camera className="w-4 h-4" /> Fotografar nota</button>
           <button type="button" onClick={() => fileRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-zinc-50 border border-zinc-200 text-zinc-600"><Paperclip className="w-4 h-4" /> Anexar PDF / foto</button>
         </div>
-        <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { const l = Array.from(e.target.files ?? []); setNewFiles(p => [...p, ...l]); e.target.value = '' }} />
-        <input ref={fileRef} type="file" accept="image/*,application/pdf,.pdf" multiple className="hidden" onChange={e => { const l = Array.from(e.target.files ?? []); setNewFiles(p => [...p, ...l]); e.target.value = '' }} />
+        <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={photoEd.onChange(l => setNewFiles(p => [...p, ...l]))} />
+        <input ref={fileRef} type="file" accept="image/*,application/pdf,.pdf" multiple className="hidden" onChange={photoEd.onChange(l => setNewFiles(p => [...p, ...l]))} />
+        {photoEd.element}
         {(keep.length > 0 || newFiles.length > 0) && (
           <div className="mt-2 space-y-1.5">
             {keep.map(f => (

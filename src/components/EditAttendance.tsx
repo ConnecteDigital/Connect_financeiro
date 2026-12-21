@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { usePhotoEditor } from '@/components/PhotoEditor'
 import { Edit, Camera, Paperclip, Loader2, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { toastSuccess } from '@/components/Toast'
@@ -28,13 +29,15 @@ export default function EditAttendance({ callId, notes, label, feePayment, askFe
   const [error, setError] = useState('')
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
+  // Zoom, enquadrar e cortar a foto antes de usar
+  const photoEd = usePhotoEditor()
 
   function start() {
     setText(notes ?? ''); setPay(feePayment ?? ''); setPhotos([]); setError('')
     setOpen(true)
   }
 
-  function addPhotos(list: FileList | null) {
+  function addPhotos(list: FileList | File[] | null) {
     const files = Array.from(list ?? [])
     if (!files.length) return
     setPhotos(prev => [...prev, ...files.map(file => ({ id: `${Date.now()}${Math.random()}`, file, preview: URL.createObjectURL(file) }))])
@@ -103,8 +106,9 @@ export default function EditAttendance({ callId, notes, label, feePayment, askFe
           <button type="button" onClick={() => cameraRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-orange-50 border border-orange-200 text-orange-600"><Camera className="w-4 h-4" /> Tirar foto</button>
           <button type="button" onClick={() => galleryRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-slate-50 border border-slate-200 text-slate-600"><Paperclip className="w-4 h-4" /> Galeria</button>
         </div>
-        <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { addPhotos(e.target.files); e.target.value = '' }} />
-        <input ref={galleryRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={e => { addPhotos(e.target.files); e.target.value = '' }} />
+        <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={photoEd.onChange(addPhotos)} />
+        <input ref={galleryRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={photoEd.onChange(addPhotos)} />
+        {photoEd.element}
         {photos.length > 0 && (
           <div className="grid grid-cols-4 gap-2 mt-2">
             {photos.map(p => (

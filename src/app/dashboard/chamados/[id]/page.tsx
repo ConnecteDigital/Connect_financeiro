@@ -1,6 +1,7 @@
 'use client'
 
 import { cleanPartsGuarantee } from '@/lib/parts-guarantee'
+import { usePhotoEditor } from '@/components/PhotoEditor'
 import MoneyInput from '@/components/MoneyInput'
 import { useEffect, useState, useRef } from 'react'
 import Portal from '@/components/Portal'
@@ -112,6 +113,8 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
   const [confirmingCard, setConfirmingCard] = useState(false)
   const [cardError, setCardError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Zoom, enquadrar e cortar a foto antes de usar
+  const photoEd = usePhotoEditor()
   const [preview, setPreview] = useState<string | null>(null)
   const kindOf = (name: string): 'video' | 'foto' | 'arquivo' =>
     /\.(mp4|mov|m4v|webm|3gp|avi|mkv)$/i.test(name) ? 'video' : /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(name) ? 'foto' : 'arquivo'
@@ -155,8 +158,8 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
   }
 
   // Anexos: fotos, vídeos e documentos (vários de uma vez)
-  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? [])
+  const handleUpload = photoEd.onChange(files => { uploadFiles(files) })
+  async function uploadFiles(files: File[]) {
     if (files.length === 0) return
     setUploading(true)
     setAttachError('')
@@ -886,6 +889,7 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
           </button>
           <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleUpload}
             accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx" />
+            {photoEd.element}
         </div>
 
         {attachError && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-4 py-2.5">{attachError}</div>}

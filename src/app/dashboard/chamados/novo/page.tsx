@@ -1,6 +1,7 @@
 'use client'
 
 import { servicesForAppliance } from '@/lib/service-config'
+import { usePhotoEditor } from '@/components/PhotoEditor'
 import MoneyInput from '@/components/MoneyInput'
 import { useState, useEffect, useRef } from 'react'
 import { ArrowLeft, Save, Loader2, CalendarDays, Camera, Paperclip, FileText, X, Plus, Trash2, Navigation } from 'lucide-react'
@@ -114,6 +115,8 @@ export default function NovoChamadoPage() {
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
+  // Zoom, enquadrar e cortar a foto antes de usar
+  const photoEd = usePhotoEditor()
 
   // Data local (toISOString retorna UTC — em horário tardio do Brasil mostraria amanhã)
   const localToday = () => {
@@ -445,7 +448,7 @@ export default function NovoChamadoPage() {
     return () => clearTimeout(t)
   }, [clientSearch, clientId])
 
-  function addFiles(fileList: FileList | null) {
+  function addFiles(fileList: FileList | File[] | null) {
     if (!fileList) return
     const newFiles: PendingFile[] = Array.from(fileList).map(file => {
       const id = Date.now().toString() + Math.random()
@@ -941,9 +944,10 @@ export default function NovoChamadoPage() {
             <Paperclip className="w-4 h-4" /> Anexar Arquivo
           </button>
           <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" multiple className="hidden"
-            onChange={e => addFiles(e.target.files)} />
+            onChange={photoEd.onChange(f => addFiles(f))} />
           <input ref={fileInputRef} type="file" multiple className="hidden"
-            onChange={e => addFiles(e.target.files)} />
+            onChange={photoEd.onChange(f => addFiles(f))} />
+          {photoEd.element}
         </div>
 
         {pendingFiles.length > 0 && (

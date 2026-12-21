@@ -1,6 +1,7 @@
 'use client'
 
 import { createExpense } from '@/lib/db/expenses'
+import { usePhotoEditor } from '@/components/PhotoEditor'
 import { LOJA_CATEGORIES } from '@/lib/loja'
 import MoneyInput from '@/components/MoneyInput'
 import Portal from '@/components/Portal'
@@ -93,6 +94,8 @@ export function ItemFormModal({ item, defaultKind, knownTypes = [], onClose, onS
   // Fotos internas (só a empresa vê; não vão pra vitrine)
   const internalCamRef = useRef<HTMLInputElement>(null)
   const internalGalRef = useRef<HTMLInputElement>(null)
+  // Zoom, enquadrar e cortar a foto antes de usar
+  const photoEd = usePhotoEditor()
   const [mediaDirty, setMediaDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -117,7 +120,7 @@ export function ItemFormModal({ item, defaultKind, knownTypes = [], onClose, onS
   const fullCost = (Number(cost) || 0) + costsSum
   const profit = (Number(price) || 0) - fullCost
 
-  function addFiles(list: FileList | null, internal = false) {
+  function addFiles(list: FileList | File[] | null, internal = false) {
     if (!list?.length) return
     setPending(prev => [...prev, ...Array.from(list).map(file => ({
       id: `${Date.now()}${Math.random()}`, file, preview: URL.createObjectURL(file), video: isVideoFile(file), internal,
@@ -276,9 +279,9 @@ export function ItemFormModal({ item, defaultKind, knownTypes = [], onClose, onS
             <button type="button" onClick={() => videoRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-medium bg-orange-50 border border-orange-200 text-orange-600"><Video className="w-4 h-4" /> Vídeo</button>
             <button type="button" onClick={() => galleryRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-medium bg-zinc-50 border border-zinc-200 text-zinc-600"><Paperclip className="w-4 h-4" /> Galeria</button>
           </div>
-          <input ref={photoRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
-          <input ref={videoRef} type="file" accept="video/*" capture="environment" className="hidden" onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
-          <input ref={galleryRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
+          <input ref={photoRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={photoEd.onChange(f => addFiles(f))} />
+          <input ref={videoRef} type="file" accept="video/*" capture="environment" className="hidden" onChange={photoEd.onChange(f => addFiles(f))} />
+          <input ref={galleryRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={photoEd.onChange(f => addFiles(f))} />
           {(keep.some(m => !m.internal) || pending.some(p => !p.internal)) && (
             <div className="grid grid-cols-3 gap-2 mt-2">
               {keep.filter(m => !m.internal).map(m => (
@@ -299,14 +302,15 @@ export function ItemFormModal({ item, defaultKind, knownTypes = [], onClose, onS
         </Field>
       )}
 
+      {photoEd.element}
       {isEquip && (
         <Field label="🔒 Fotos internas (só a empresa vê)">
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => internalCamRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-medium bg-zinc-800 text-white"><Camera className="w-4 h-4" /> Foto</button>
             <button type="button" onClick={() => internalGalRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-medium bg-zinc-50 border border-zinc-200 text-zinc-600"><Paperclip className="w-4 h-4" /> Galeria</button>
           </div>
-          <input ref={internalCamRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { addFiles(e.target.files, true); e.target.value = '' }} />
-          <input ref={internalGalRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={e => { addFiles(e.target.files, true); e.target.value = '' }} />
+          <input ref={internalCamRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={photoEd.onChange(f => addFiles(f, true))} />
+          <input ref={internalGalRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={photoEd.onChange(f => addFiles(f, true))} />
           {(keep.some(m => m.internal) || pending.some(p => p.internal)) && (
             <div className="grid grid-cols-3 gap-2 mt-2">
               {keep.filter(m => m.internal).map(m => (
@@ -449,6 +453,7 @@ export function ReceiveModal({ item, items, onClose, onSaved }: { item?: LojaIte
   const [days, setDays] = useState(90)
   const [notaFiles, setNotaFiles] = useState<File[]>([])
   const notaRef = useRef<HTMLInputElement>(null)
+  const notaEd = usePhotoEditor()
   const [quantity, setQuantity] = useState('1')
   const [cost, setCost] = useState(item?.unit_value ? String(item.unit_value) : '')
   const [date, setDate] = useState(localYmd())
@@ -523,7 +528,8 @@ export function ReceiveModal({ item, items, onClose, onSaved }: { item?: LojaIte
                 <button type="button" onClick={() => notaRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-white border border-zinc-200 text-zinc-600">
                   <Paperclip className="w-4 h-4" /> {notaFiles.length ? `${notaFiles.length} arquivo${notaFiles.length > 1 ? 's' : ''} da nota` : 'Anexar nota (foto ou PDF)'}
                 </button>
-                <input ref={notaRef} type="file" accept="image/*,application/pdf,.pdf" multiple className="hidden" onChange={e => { const l = Array.from(e.target.files ?? []); setNotaFiles(p => [...p, ...l]); e.target.value = '' }} />
+                <input ref={notaRef} type="file" accept="image/*,application/pdf,.pdf" multiple className="hidden" onChange={notaEd.onChange(l => setNotaFiles(p => [...p, ...l]))} />
+                {notaEd.element}
               </div>
             </div>
           )}

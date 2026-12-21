@@ -3,6 +3,7 @@
 import { useRef } from 'react'
 import { Plus, Trash2, Camera, Paperclip, X } from 'lucide-react'
 import RodriguesApplianceSection from '@/components/RodriguesApplianceSection'
+import { usePhotoEditor } from '@/components/PhotoEditor'
 
 export interface ExtraAppliance {
   key: string
@@ -74,7 +75,9 @@ export default function ExtraAppliancesEditor({ value, onChange, servicesFor, in
 function PhotoPicker({ photos, onChange }: { photos: ExtraAppliance['photos']; onChange: (p: ExtraAppliance['photos']) => void }) {
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
-  const add = (list: FileList | null) => {
+  // Zoom, enquadrar e cortar a foto antes de usar
+  const photoEd = usePhotoEditor()
+  const add = (list: FileList | File[] | null) => {
     if (!list?.length) return
     onChange([...photos, ...Array.from(list).map(file => ({ id: `${Date.now()}${Math.random()}`, file, preview: URL.createObjectURL(file) }))])
   }
@@ -87,8 +90,9 @@ function PhotoPicker({ photos, onChange }: { photos: ExtraAppliance['photos']; o
         <button type="button" onClick={() => galleryRef.current?.click()}
           className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-slate-50 border border-slate-200 text-slate-600"><Paperclip className="w-4 h-4" /> Galeria</button>
       </div>
-      <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { add(e.target.files); e.target.value = '' }} />
-      <input ref={galleryRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={e => { add(e.target.files); e.target.value = '' }} />
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={photoEd.onChange(add)} />
+      <input ref={galleryRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={photoEd.onChange(add)} />
+      {photoEd.element}
       {photos.length > 0 && (
         <div className="grid grid-cols-4 gap-2 mt-2">
           {photos.map(p => (

@@ -1,6 +1,7 @@
 'use client'
 
 import { ownerNameOf } from '@/lib/greeting'
+import { usePhotoEditor } from '@/components/PhotoEditor'
 import PartsGuaranteeEditor from '@/components/PartsGuaranteeEditor'
 import { cleanPartsGuarantee, type PartGuarantee } from '@/lib/parts-guarantee'
 import MoneyInput from '@/components/MoneyInput'
@@ -99,6 +100,8 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
   const [askTermo, setAskTermo] = useState(false)
   const termoRef = useRef<HTMLInputElement>(null)
   const termoGalleryRef = useRef<HTMLInputElement>(null)
+  // Zoom, enquadrar e cortar a foto antes de usar
+  const photoEd = usePhotoEditor()
   const draftReady = useRef(false)
   const startedAt = useRef<number>(0)
 
@@ -223,7 +226,7 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
     return !upErr
   }
 
-  function addFiles(list: FileList | null, termo = false) {
+  function addFiles(list: FileList | File[] | null, termo = false) {
     const files = Array.from(list ?? [])
     if (files.length === 0) return
     setError('')
@@ -599,9 +602,9 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
               </button>
             </div>
             <input ref={termoRef} type="file" accept="image/*" capture="environment" className="hidden"
-              onChange={e => { addFiles(e.target.files, true); e.target.value = '' }} />
+              onChange={photoEd.onChange(f => addFiles(f, true))} />
             <input ref={termoGalleryRef} type="file" accept="image/*" multiple className="hidden"
-              onChange={e => { addFiles(e.target.files, true); e.target.value = '' }} />
+              onChange={photoEd.onChange(f => addFiles(f, true))} />
             {termoFiles.length > 0 && (
               <div className="grid grid-cols-3 gap-2 mt-2">
                 {termoFiles.map(f => (
@@ -632,9 +635,10 @@ export default function FinalizarServicoPage({ params }: { params: Promise<{ id:
             </button>
           </div>
           <input ref={cameraRef} type="file" accept="image/*" capture="environment" multiple className="hidden"
-            onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
+            onChange={photoEd.onChange(f => addFiles(f))} />
           <input ref={fileRef} type="file" multiple className="hidden"
-            onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
+            onChange={photoEd.onChange(f => addFiles(f))} />
+          {photoEd.element}
           {pendingFiles.length > 0 && (
             <div className="grid grid-cols-3 gap-2 mt-2">
               {pendingFiles.map(f => (

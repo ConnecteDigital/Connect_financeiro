@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePhotoEditor } from '@/components/PhotoEditor'
 import { useRouter } from 'next/navigation'
 import { Play, CheckCircle, XCircle, Loader2, Timer, Camera, Paperclip, X, CalendarClock, Wrench } from 'lucide-react'
 import {
@@ -76,6 +77,8 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
   const [photos, setPhotos] = useState<{ id: string; file: File; preview: string }[]>([])
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
+  // Zoom, enquadrar e cortar a foto antes de usar
+  const photoEd = usePhotoEditor()
 
   const load = useCallback(() => {
     getCallVisits(callId)
@@ -166,7 +169,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
     : ''
   const canConfirmEnd = !missing
 
-  function addPhotos(list: FileList | null) {
+  function addPhotos(list: FileList | File[] | null) {
     if (!list?.length) return
     setPhotos(prev => [...prev, ...Array.from(list).map(file => ({ id: `${Date.now()}${Math.random()}`, file, preview: URL.createObjectURL(file) }))])
   }
@@ -250,6 +253,7 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
 
       {error && <p className="text-sm text-red-500">{error}</p>}
 
+      {photoEd.element}
       {finished.length > 0 && (
         <div className="border-t border-slate-100 pt-3 space-y-2">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Visitas anteriores</p>
@@ -290,8 +294,8 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
                 <button type="button" onClick={() => galleryRef.current?.click()}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-zinc-50 border border-zinc-200 text-zinc-600"><Paperclip className="w-4 h-4" /> Galeria</button>
               </div>
-              <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { addPhotos(e.target.files); e.target.value = '' }} />
-              <input ref={galleryRef} type="file" accept="image/*" multiple className="hidden" onChange={e => { addPhotos(e.target.files); e.target.value = '' }} />
+              <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={photoEd.onChange(addPhotos)} />
+              <input ref={galleryRef} type="file" accept="image/*" multiple className="hidden" onChange={photoEd.onChange(addPhotos)} />
               {photos.length > 0 && (
                 <div className="grid grid-cols-3 gap-2 mt-2">
                   {photos.map(p => (
@@ -456,8 +460,8 @@ export default function ServiceTimer({ callId, status, onChanged, isReturn = fal
                 <button type="button" onClick={() => galleryRef.current?.click()}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-zinc-50 border border-zinc-200 text-zinc-600"><Paperclip className="w-4 h-4" /> Galeria</button>
               </div>
-              <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { addPhotos(e.target.files); e.target.value = '' }} />
-              <input ref={galleryRef} type="file" accept="image/*" multiple className="hidden" onChange={e => { addPhotos(e.target.files); e.target.value = '' }} />
+              <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={photoEd.onChange(addPhotos)} />
+              <input ref={galleryRef} type="file" accept="image/*" multiple className="hidden" onChange={photoEd.onChange(addPhotos)} />
               {photos.length > 0 && (
                 <div className="grid grid-cols-3 gap-2 mt-2">
                   {photos.map(p => (
