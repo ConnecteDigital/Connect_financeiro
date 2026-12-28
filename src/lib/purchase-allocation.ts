@@ -1,5 +1,5 @@
 import { splitCodes } from '@/lib/part-codes'
-import type { PartPurchase, InstalledPart } from '@/lib/db/part-purchases'
+import type { PartPurchase, InstalledPart, ManualUse } from '@/lib/db/part-purchases'
 
 // Liga cada peça instalada (código digitado pelo técnico) à compra/nota de
 // onde ela saiu:
@@ -20,6 +20,15 @@ export interface PurchaseUnits {
 export interface Allocation {
   byPurchase: Map<string, PurchaseUnits>
   notasOfInstall: Map<string, PartPurchase[]>   // instalação → nota(s) de onde saiu
+}
+
+// Peça usada por fora vista como uma "instalação" (sem OS)
+export function manualInstall(p: PartPurchase, m: ManualUse): InstalledPart {
+  return {
+    id: `manual-${m.id}`, part_code: m.code ?? p.part_code ?? '', item_name: p.item_name, quantity: Math.max(1, Number(m.quantity) || 1),
+    osNumber: null, date: m.date, callId: null, client: m.client, tecnico: null,
+    manual: { purchaseId: p.id, useId: m.id, reason: m.reason, notes: m.notes },
+  }
 }
 
 export function allocate(purchases: PartPurchase[], installs: InstalledPart[]): Allocation {
@@ -53,6 +62,24 @@ export function allocate(purchases: PartPurchase[], installs: InstalledPart[]): 
   units.sort((a, b) => String(a.install.date ?? '9999').localeCompare(String(b.install.date ?? '9999')))
 
   const notasOfInstall = new Map<string, PartPurchase[]>()
+
+  // Usadas por fora (troca em garantia, outro cliente): saem da própria compra
+  // primeiro — pelo nº de série, se foi escolhido, senão a próxima livre
+  const coded = new Set(purchases.filter(p => splitCodes(p.part_code).length > 0).map(p => p.id))
+  for (const p of purchases) {
+    if (!coded.has(p.id)) continue
+    const mine = slots.filter(s => s.p.id === p.id)
+    for (const m of p.manual_uses ?? []) {
+      const install = manualInstall(p, m)
+      for (let n = 0; n < Math.max(1, Math.round(Number(m.quantity) || 1)); n++) {
+        const slot = (m.code && n === 0 ? mine.find(s => !s.used && codeKey(s.code) === codeKey(m.code!)) : null) ?? mine.find(s => !s.used)
+        if (!slot) break
+        slot.used = { code: slot.code, install }
+      }
+      notasOfInstall.set(install.id, [p])
+    }
+  }
+
   for (const u of units) {
     const list = index.get(codeKey(u.code)) ?? []
     const slot = list.find(s => !s.used && (!u.install.date || s.p.purchase_date <= u.install.date))
@@ -68,10 +95,20 @@ export function allocate(purchases: PartPurchase[], installs: InstalledPart[]): 
     if (s.used) pu.used.push(s.used)
     else pu.available.push(s.code)
   }
-  // Compra sem código: as unidades contam como disponíveis (sem como ligar à instalação)
+  // Compra sem código: as unidades contam como disponíveis (sem como ligar à
+  // instalação), menos as usadas por fora
   for (const p of purchases) {
     const pu = byPurchase.get(p.id)!
-    if (!splitCodes(p.part_code).length) pu.available = Array(pu.total).fill('')
+    if (splitCodes(p.part_code).length) continue
+    let left = pu.total
+    for (const m of p.manual_uses ?? []) {
+      const q = Math.min(left, Math.max(1, Math.round(Number(m.quantity) || 1)))
+      const install = manualInstall(p, m)
+      for (let n = 0; n < q; n++) pu.used.push({ code: '', install })
+      left -= q
+      notasOfInstall.set(install.id, [p])
+    }
+    pu.available = Array(Math.max(0, left)).fill('')
   }
   return { byPurchase, notasOfInstall }
 }

@@ -12,11 +12,12 @@ import MoneyInput from '@/components/MoneyInput'
 import { Sheet, Field, input } from '@/components/LojaModals'
 import { toastSuccess, toastError } from '@/components/Toast'
 import {
-  getPurchases, savePurchase, savePurchaseFiles, setPurchaseFiles, deletePurchase, purchaseFileUrl, purchaseErrorMessage, warrantyOf, getInstalledParts,
-  type PartPurchase, type PurchaseFile, type InstalledPart,
+  getPurchases, savePurchase, savePurchaseFiles, setPurchaseFiles, deletePurchase, purchaseFileUrl, purchaseErrorMessage, warrantyOf, getInstalledParts, setManualUses,
+  type PartPurchase, type PurchaseFile, type InstalledPart, type ManualUse,
 } from '@/lib/db/part-purchases'
+import { getClients } from '@/lib/db/clients'
 import { splitCodes } from '@/lib/part-codes'
-import { allocate, codeKey } from '@/lib/purchase-allocation'
+import { allocate, codeKey, manualInstall } from '@/lib/purchase-allocation'
 import { parseNfeXml } from '@/lib/nfe-xml'
 
 const fmt = (v: number) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
@@ -51,6 +52,8 @@ export default function ComprasPage() {
   // Compras com todas as peças já instaladas vão pra aba "Usadas" (não acumula na lista)
   const [tab, setTab] = useState<'mao' | 'usadas'>('mao')
   const [form, setForm] = useState<{ purchase: PartPurchase | null } | null>(null)
+  // "Usei por fora / em outro cliente": peça da nota trocada fora de uma OS
+  const [useFor, setUseFor] = useState<PartPurchase | null>(null)
   const [stock, setStock] = useState<StockOption[]>([])
   // Peças instaladas nos serviços com o código digitado pelo técnico
   const [installed, setInstalled] = useState<InstalledPart[]>([])
@@ -99,8 +102,21 @@ export default function ComprasPage() {
   // Na busca: avisa se tem resultado na outra aba
   const otherHits = q ? (tab === 'usadas' ? handList : usedList).filter(p => inFilter(p) && matches(p)).length : 0
   const activeCount = tabList.filter(p => warrantyOf(p).active).length
-  const installedShown = q ? installed.filter(i => norm(`${i.part_code} ${i.item_name} ${i.client}`).includes(q)) : []
+  // Busca: as instaladas pelo técnico e as usadas por fora
+  const manualInstalls = all.flatMap(p => (p.manual_uses ?? []).map(m => manualInstall(p, m)))
+  const installedShown = q ? [...installed, ...manualInstalls].filter(i => norm(`${i.part_code} ${i.item_name} ${i.client} ${i.manual?.reason ?? ''} ${i.manual?.notes ?? ''}`).includes(q)) : []
   const totals = shown.reduce((t, p) => { const u = alloc.byPurchase.get(p.id); return { avail: t.avail + (u?.available.length ?? 0), used: t.used + (u?.used.length ?? 0) } }, { avail: 0, used: 0 })
+
+  async function undoManual(p: PartPurchase, useId: string) {
+    const m = (p.manual_uses ?? []).find(x => x.id === useId)
+    if (!m || !confirm(`Desfazer "${m.reason}" — ${m.client}? A peça volta pra Disponíveis${m.stock_taken > 0 ? ' e pro estoque' : ''}.`)) return
+    try {
+      await setManualUses(p.id, (p.manual_uses ?? []).filter(x => x.id !== useId))
+      if (m.stock_taken > 0 && p.stock_item_id) await adjustStockQuantity(p.stock_item_id, m.stock_taken)
+      toastSuccess('Desfeito: a peça voltou pra Disponíveis')
+      load()
+    } catch (e) { console.error(e); toastError(purchaseErrorMessage(e, 'Não foi possível desfazer.')) }
+  }
 
   async function remove(p: PartPurchase) {
     if (!confirm(`Apagar a compra de "${p.item_name}"${p.invoice_number ? ` (nota ${p.invoice_number})` : ''}?`)) return
@@ -226,12 +242,22 @@ export default function ComprasPage() {
                       ) : (
                         <p className="text-xs text-emerald-800 mt-0.5">{units.available.length ? `${units.available.length} de ${units.total} na mão` : 'Nenhuma: todas já foram usadas'}</p>
                       )}
+                      {units.available.length > 0 && (
+                        <button type="button" onClick={() => setUseFor(p)}
+                          className="mt-2 w-full flex items-center justify-center gap-1.5 text-xs font-semibold px-2.5 py-2 rounded-lg bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50">
+                          <Wrench className="w-3.5 h-3.5" /> Usei por fora / em outro cliente
+                        </button>
+                      )}
                     </div>}
                     <div className="rounded-xl bg-violet-50/60 border border-violet-100 overflow-hidden">
                       <p className="px-3 pt-2 text-[11px] font-semibold text-violet-800 uppercase tracking-wide flex items-center gap-1"><Wrench className="w-3.5 h-3.5" /> {tab === 'usadas' ? `Todas usadas (${units.used.length} de ${units.total})` : `Já usadas (${units.used.length})`}</p>
                       {units.used.length === 0
                         ? <p className="px-3 pb-2 text-xs text-violet-700">Nenhuma instalada ainda</p>
-                        : units.used.map((u, i) => <InstallRow key={`${u.install.id}-${i}`} i={u.install} code={u.code} compact />)}
+                        : units.used
+                          // usada por fora com quantidade: uma linha só ("2x")
+                          .filter((u, idx, arr) => !u.install.manual || arr.findIndex(x => x.install.id === u.install.id) === idx)
+                          .map((u, i) => <InstallRow key={`${u.install.id}-${i}`} i={u.install} code={u.code} compact
+                            onUndo={u.install.manual ? () => undoManual(p, u.install.manual!.useId) : undefined} />)}
                     </div>
                   </div>
                 )}
@@ -254,6 +280,10 @@ export default function ComprasPage() {
         </div>
       )}
 
+      {useFor && <ManualUseForm purchase={useFor} available={alloc.byPurchase.get(useFor.id)?.available ?? []}
+        serials={splitCodes(useFor.part_code).length > 1} stockOwner={stock.find(s => s.id === useFor.stock_item_id)?.owner ?? null}
+        onClose={() => setUseFor(null)} onSaved={msg => { setUseFor(null); toastSuccess(msg); load() }} />}
+
       {form && <PurchaseForm purchase={form.purchase} stock={stock} suppliers={suppliers} knownNames={knownNames}
         shared={form.purchase ? sharedPaths(form.purchase.id) : new Set()}
         onClose={() => setForm(null)} onSaved={msg => { setForm(null); toastSuccess(msg); load() }} />}
@@ -261,16 +291,19 @@ export default function ComprasPage() {
   )
 }
 
-function InstallRow({ i, code, notas = [], compact = false, showNota = false }: { i: InstalledPart; code?: string; notas?: PartPurchase[]; compact?: boolean; showNota?: boolean }) {
+function InstallRow({ i, code, notas = [], compact = false, showNota = false, onUndo }: { i: InstalledPart; code?: string; notas?: PartPurchase[]; compact?: boolean; showNota?: boolean; onUndo?: () => void }) {
+  const shownCode = code ?? i.part_code
   const body = (
     <>
       <p className={`${compact ? 'text-xs' : 'text-sm'} font-medium text-zinc-800`}>
-        {i.client}{i.osNumber ? <span className="text-zinc-500 font-normal"> · {i.osNumber}</span> : null}
+        {i.manual && i.quantity > 1 ? `${i.quantity}x · ` : ''}{i.client}{i.osNumber ? <span className="text-zinc-500 font-normal"> · {i.osNumber}</span> : null}
+        {i.manual && <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 align-middle">por fora</span>}
       </p>
       <p className="text-xs text-zinc-500">
-        {!compact && `${i.quantity > 1 ? `${i.quantity}x ` : ''}${i.item_name} · `}<span className="font-mono">cód. {code ?? i.part_code}</span>
-        {i.date ? ` · instalada ${ptDate(i.date)}` : ''}{i.tecnico ? ` · ${i.tecnico}` : ''}
+        {!compact && `${i.quantity > 1 ? `${i.quantity}x ` : ''}${i.item_name} · `}{shownCode ? <span className="font-mono">cód. {shownCode}</span> : null}
+        {i.date ? `${shownCode ? ' · ' : ''}${i.manual ? 'usada' : 'instalada'} ${ptDate(i.date)}` : ''}{i.tecnico ? ` · ${i.tecnico}` : ''}
       </p>
+      {i.manual && <p className="text-xs text-amber-800">{i.manual.reason}{i.manual.notes ? ` · ${i.manual.notes}` : ''}</p>}
       {showNota && (notas.length > 0 ? notas.map(n => (
         <p key={n.id} className="text-xs text-zinc-700 mt-1 flex flex-wrap items-center gap-1.5">
           <span><b>Nota {n.invoice_number || 's/ nº'}</b>{n.supplier ? ` · ${n.supplier}` : ''} · comprada {ptDate(n.purchase_date)}</span>
@@ -279,9 +312,122 @@ function InstallRow({ i, code, notas = [], compact = false, showNota = false }: 
       )) : <p className="text-xs text-amber-700 mt-1">Nota não encontrada: nenhuma compra registrada com esse código antes da instalação</p>)}
     </>
   )
-  return i.callId
-    ? <Link href={`/dashboard/chamados/${i.callId}`} className={`block ${compact ? 'px-3 py-2' : 'px-4 py-3'} hover:bg-violet-50/60`}>{body}</Link>
-    : <div className={compact ? 'px-3 py-2' : 'px-4 py-3'}>{body}</div>
+  if (i.callId) return <Link href={`/dashboard/chamados/${i.callId}`} className={`block ${compact ? 'px-3 py-2' : 'px-4 py-3'} hover:bg-violet-50/60`}>{body}</Link>
+  return (
+    <div className={`${compact ? 'px-3 py-2' : 'px-4 py-3'} flex items-start gap-2`}>
+      <div className="min-w-0 flex-1">{body}</div>
+      {onUndo && <button type="button" onClick={onUndo} className="text-[11px] font-semibold text-zinc-500 px-2 py-1 rounded-lg border border-zinc-200 bg-white flex-shrink-0">Desfazer</button>}
+    </div>
+  )
+}
+
+// "Usei por fora / em outro cliente": peça da nota trocada sem OS (ex.: troca
+// em garantia sem cobrança). Registra o cliente, a data e o motivo; a peça
+// sai de Disponíveis e entra em Já usadas (com "Desfazer").
+const USE_REASONS = ['Troca em garantia (sem cobrança)', 'Usei em outro cliente', 'Outro motivo'] as const
+
+function ManualUseForm({ purchase, available, serials, stockOwner, onClose, onSaved }: {
+  purchase: PartPurchase
+  available: string[]
+  serials: boolean
+  stockOwner: string | null
+  onClose: () => void
+  onSaved: (msg: string) => void
+}) {
+  const [client, setClient] = useState('')
+  const [clients, setClients] = useState<string[]>([])
+  const [date, setDate] = useState(today())
+  const [reason, setReason] = useState<string>(USE_REASONS[0])
+  const [notes, setNotes] = useState('')
+  const [qty, setQty] = useState('1')
+  const [codes, setCodes] = useState<string[]>(serials && available.length === 1 ? [available[0]] : [])
+  const [takeStock, setTakeStock] = useState(!!purchase.stock_item_id)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    getClients().then((l: any[]) => setClients(Array.from(new Set(l.map(c => String(c.name ?? '').trim()).filter(Boolean))))).catch(() => {})
+  }, [])
+  const matches = client.trim().length >= 2 ? clients.filter(n => norm(n).includes(norm(client.trim()))).slice(0, 6) : []
+  const count = serials ? codes.length : Math.min(Math.max(1, Math.round(Number(qty) || 1)), available.length)
+
+  async function save() {
+    if (!client.trim()) { setError('Diga em qual cliente usou a peça.'); return }
+    if (serials && codes.length === 0) { setError('Escolha qual peça (nº de série) foi usada.'); return }
+    if (reason === 'Outro motivo' && !notes.trim()) { setError('Escreva o motivo.'); return }
+    setBusy(true); setError('')
+    try {
+      const stamp = Date.now().toString(36)
+      const base = { client: client.trim(), date, reason, notes: notes.trim() || null }
+      const added: ManualUse[] = serials
+        ? codes.map((c, i) => ({ id: `${stamp}${i}`, code: c, quantity: 1, ...base, stock_taken: takeStock && purchase.stock_item_id ? 1 : 0 }))
+        : [{ id: stamp, code: null, quantity: count, ...base, stock_taken: takeStock && purchase.stock_item_id ? count : 0 }]
+      await setManualUses(purchase.id, [...(purchase.manual_uses ?? []), ...added])
+      if (takeStock && purchase.stock_item_id) await adjustStockQuantity(purchase.stock_item_id, -count)
+      onSaved(`Registrado: ${count} peça${count !== 1 ? 's' : ''} usada${count !== 1 ? 's' : ''} em ${client.trim()}`)
+    } catch (e) {
+      console.error(e)
+      setError(purchaseErrorMessage(e, 'Não foi possível salvar.'))
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <Sheet title="Usei por fora / em outro cliente" onClose={onClose}>
+      <div className="rounded-xl bg-zinc-50 border border-zinc-100 px-3 py-2.5">
+        <p className="text-sm font-semibold text-zinc-800">{purchase.item_name}</p>
+        <p className="text-xs text-zinc-500">Nota {purchase.invoice_number || 's/ nº'}{purchase.supplier ? ` · ${purchase.supplier}` : ''} · {available.length} disponíve{available.length === 1 ? 'l' : 'is'}</p>
+      </div>
+      {serials ? (
+        <Field label="Qual peça? (nº de série) *">
+          <div className="flex flex-wrap gap-1.5">
+            {available.map((c, i) => {
+              const on = codes.includes(c)
+              return (
+                <button key={`${c}-${i}`} type="button" onClick={() => setCodes(prev => on ? prev.filter(x => x !== c) : [...prev, c])}
+                  className={`text-xs font-mono font-semibold px-2.5 py-1.5 rounded-lg border ${on ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-zinc-200 text-zinc-700'}`}>
+                  {on ? '✓ ' : ''}{c}
+                </button>
+              )
+            })}
+          </div>
+        </Field>
+      ) : available.length > 1 && (
+        <Field label="Quantidade"><input type="number" min="1" max={available.length} value={qty} onChange={e => setQty(e.target.value)} className={input} /></Field>
+      )}
+      <Field label="Cliente *">
+        <input value={client} onChange={e => setClient(e.target.value)} className={input} placeholder="Nome do cliente" />
+        {matches.length > 0 && !matches.some(n => n === client.trim()) && (
+          <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {matches.map(n => <button key={n} type="button" onClick={() => setClient(n)} className="text-xs font-medium px-2.5 py-1 rounded-lg bg-zinc-100 text-zinc-700">{n}</button>)}
+          </div>
+        )}
+      </Field>
+      <Field label="Data"><input type="date" value={date} onChange={e => setDate(e.target.value)} className={input} /></Field>
+      <Field label="Motivo">
+        <div className="flex flex-wrap gap-1.5">
+          {USE_REASONS.map(r => (
+            <button key={r} type="button" onClick={() => setReason(r)}
+              className={`text-xs font-semibold px-3 py-2 rounded-xl border ${reason === r ? 'text-white border-transparent' : 'bg-white text-zinc-600 border-zinc-200'}`}
+              style={reason === r ? { background: 'var(--primary)' } : {}}>{r}</button>
+          ))}
+        </div>
+      </Field>
+      <Field label={reason === 'Outro motivo' ? 'Qual motivo? *' : 'Observação'}>
+        <textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} className={`${input} resize-none`} placeholder="Ex: compressor que instalei em março deu defeito, troquei sem cobrar" />
+      </Field>
+      {purchase.stock_item_id && (
+        <label className="flex items-center gap-2.5 cursor-pointer">
+          <input type="checkbox" checked={takeStock} onChange={e => setTakeStock(e.target.checked)} className="w-4 h-4 accent-orange-500" />
+          <span className="text-xs text-zinc-700">Tirar do estoque{stockOwner ? ` (${stockOwner})` : ''}</span>
+        </label>
+      )}
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <button type="button" onClick={save} disabled={busy}
+        className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold text-white disabled:opacity-60" style={{ background: 'var(--primary)' }}>
+        {busy && <Loader2 className="w-4 h-4 animate-spin" />} Registrar{count > 1 ? ` ${count} peças` : ''}
+      </button>
+    </Sheet>
+  )
 }
 
 interface Line { key: string; stockId: string; name: string; code: string; quantity: string; cost: string; addToStock: boolean; storeCode?: string }

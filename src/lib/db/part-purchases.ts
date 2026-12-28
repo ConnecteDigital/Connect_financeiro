@@ -6,6 +6,17 @@ import { getMyTenantId } from './tenant'
 // dá defeito na garantia.
 
 export interface PurchaseFile { path: string; name: string; pdf: boolean }
+// Peça usada fora de uma OS (troca em garantia, outro cliente…) — migration_v65
+export interface ManualUse {
+  id: string
+  code: string | null        // nº de série (quando a compra tem um por unidade)
+  quantity: number
+  client: string
+  date: string
+  reason: string             // ex.: "Troca em garantia (sem cobrança)"
+  notes: string | null
+  stock_taken: number        // quanto saiu do estoque junto (volta se desfizer)
+}
 export interface PartPurchase {
   id: string
   stock_item_id: string | null
@@ -19,9 +30,10 @@ export interface PartPurchase {
   guarantee_days: number
   notes: string | null
   files: PurchaseFile[]
+  manual_uses: ManualUse[]
   created_at: string
 }
-export type PurchaseInput = Omit<PartPurchase, 'id' | 'created_at' | 'files'>
+export type PurchaseInput = Omit<PartPurchase, 'id' | 'created_at' | 'files' | 'manual_uses'>
 
 const BUCKET = 'chamados-anexos'
 const safeName = (n: string) => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_')
@@ -36,7 +48,7 @@ export async function getPurchases(): Promise<PartPurchase[]> {
   const { data, error } = await createClient().from('part_purchases').select('*')
     .order('purchase_date', { ascending: false }).order('created_at', { ascending: false }).limit(3000)
   if (error) throw error
-  return (data ?? []).map((p: any) => ({ ...p, quantity: Number(p.quantity), unit_cost: Number(p.unit_cost), files: Array.isArray(p.files) ? p.files : [] }))
+  return (data ?? []).map((p: any) => ({ ...p, quantity: Number(p.quantity), unit_cost: Number(p.unit_cost), files: Array.isArray(p.files) ? p.files : [], manual_uses: Array.isArray(p.manual_uses) ? p.manual_uses : [] }))
 }
 
 export async function savePurchase(values: PurchaseInput, id?: string): Promise<string> {
@@ -118,6 +130,16 @@ export interface InstalledPart {
   callId: string | null
   client: string
   tecnico: string | null
+  manual?: { purchaseId: string; useId: string; reason: string; notes: string | null }   // usada por fora (sem OS)
+}
+
+// Grava a lista de peças usadas por fora de uma compra
+export async function setManualUses(id: string, uses: ManualUse[]) {
+  const { error } = await createClient().from('part_purchases').update({ manual_uses: uses }).eq('id', id)
+  if (error) {
+    if (/manual_uses/i.test(error.message ?? '')) throw new Error('Falta atualizar o sistema (migration_v65). Avise o suporte.')
+    throw error
+  }
 }
 
 export async function getInstalledParts(): Promise<InstalledPart[]> {
