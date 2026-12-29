@@ -1,0 +1,33 @@
+import type { AddressParts } from '@/lib/address'
+
+// Local exato do chamado no mapa (migration_v66)
+export interface GeoPoint { lat: number; lng: number }
+export type GeoPrecision = 'casa' | 'rua' | 'bairro' | 'cidade'
+export interface GeoHit extends GeoPoint { precision: GeoPrecision; label: string }
+
+// Centro padrão do mapa quando não acha nada (Belo Horizonte)
+export const DEFAULT_CENTER: GeoPoint = { lat: -19.9191, lng: -43.9386 }
+
+// Chave do endereço: se mudar depois de confirmar o pino, o pino precisa ser conferido de novo
+export const addressKey = (p: AddressParts) =>
+  [p.address, p.number, p.neighborhood, p.city].map(v => String(v ?? '').trim().toLowerCase()).join('|')
+
+export async function geocodeAddress(p: AddressParts): Promise<GeoHit | null> {
+  const qs = new URLSearchParams({
+    street: String(p.address ?? ''), number: String(p.number ?? ''), neighborhood: String(p.neighborhood ?? ''),
+    city: String(p.city ?? ''), state: String(p.state ?? ''),
+  })
+  try {
+    const res = await fetch(`/api/geocode?${qs}`)
+    if (!res.ok) return null
+    const d = await res.json()
+    return Number.isFinite(d.lat) && Number.isFinite(d.lng) ? d as GeoHit : null
+  } catch { return null }
+}
+
+// Coordenadas salvas no chamado (só valem se alguém conferiu o pino)
+export function callPoint(call: any): GeoPoint | null {
+  const lat = Number(call?.call_lat), lng = Number(call?.call_lng)
+  if (!call?.call_geo_confirmed || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null
+  return { lat, lng }
+}

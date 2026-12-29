@@ -11,6 +11,7 @@ import { createClient } from '@/lib/supabase/client'
 import PhotoGallery from '@/components/PhotoGallery'
 import ChangeOutcome from '@/components/ChangeOutcome'
 import MapButtons from '@/components/MapButtons'
+import { callPoint } from '@/lib/geo'
 import EditAttendance from '@/components/EditAttendance'
 import OsRefunds from '@/components/OsRefunds'
 import ServiceTimer from '@/components/ServiceTimer'
@@ -141,7 +142,7 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Endereço</p>
             <p className="text-slate-800 mt-0.5">📍 {fullAddress}</p>
             {call.address_reference && <p className="text-sm text-slate-500 mt-0.5">Referência: {call.address_reference}</p>}
-            <MapButtons parts={addressParts} />
+            <MapButtons parts={addressParts} point={callPoint(call)} callId={call.id} />
           </div>
         )}
 

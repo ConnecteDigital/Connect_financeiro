@@ -9,3 +9,12 @@ export function mapsUrl(address: string): string {
 export function googleMapsUrl(address: string): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
 }
+
+// Com o ponto exato (conferido no mapa): o Waze e o Google abrem direto nas
+// coordenadas, sem procurar o texto (que às vezes leva pra outra rua)
+export function wazePointUrl(lat: number, lng: number): string {
+  return `https://waze.com/ul?ll=${lat.toFixed(6)},${lng.toFixed(6)}&navigate=yes`
+}
+export function googlePointUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`
+}

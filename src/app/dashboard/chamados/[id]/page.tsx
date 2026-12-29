@@ -6,6 +6,7 @@ import MoneyInput from '@/components/MoneyInput'
 import { useEffect, useState, useRef } from 'react'
 import Portal from '@/components/Portal'
 import MapButtons from '@/components/MapButtons'
+import { callPoint } from '@/lib/geo'
 import { ArrowLeft, Phone, CheckCircle, XCircle, Clock, Edit, DollarSign, User, FileText, Wrench, Paperclip, Upload, Trash2, Download, Printer, ClipboardList, Navigation, Copy, Check, MoreVertical, CalendarClock, Wallet, RotateCcw, Film, Image as ImageIcon, X } from 'lucide-react'
 import Link from 'next/link'
 import { use } from 'react'
@@ -500,7 +501,7 @@ export default function ChamadoDetailPage({ params }: { params: Promise<{ id: st
                 </div>
               )}
               {fullAddress && (
-                <MapButtons parts={addressParts} />
+                <MapButtons parts={addressParts} point={callPoint(call)} callId={call.id} />
               )}
             </div>
           )}

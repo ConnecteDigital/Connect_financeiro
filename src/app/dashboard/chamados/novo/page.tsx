@@ -24,7 +24,8 @@ import { useCallOrigins } from '@/lib/use-call-origins'
 import { useTenant } from '@/lib/tenant-context'
 import { createClient } from '@/lib/supabase/client'
 import { mapsUrl } from '@/lib/maps'
-import MapButtons from '@/components/MapButtons'
+import { LocationConfirm, type ConfirmedPoint } from '@/components/MapButtons'
+import { addressKey } from '@/lib/geo'
 import { lookupCep } from '@/lib/cep'
 import { getRecentVisitFees, addRecentVisitFee } from '@/lib/recent-visit-fees'
 import { getStockItems, addServiceOrderParts, adjustStockQuantity } from '@/lib/db/stock'
@@ -148,6 +149,9 @@ export default function NovoChamadoPage() {
   const [callAddress, setCallAddress] = useState('')
   const [addressExtra, setAddressExtra] = useState({ number: '', complement: '', reference: '' })
   const [callCep, setCallCep] = useState('')
+  // Local exato no mapa (migration_v66): o Waze abre nas coordenadas
+  const [geo, setGeo] = useState<ConfirmedPoint | null>(null)
+  const geoParts = { address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity, state: newClient.state, cep: callCep }
   const [cepLoading, setCepLoading] = useState(false)
   const [cepError, setCepError] = useState(false)
   const [visitFee, setVisitFee] = useState(0)
@@ -561,6 +565,7 @@ export default function NovoChamadoPage() {
         call_neighborhood: callNeighborhood || null,
         // CEP e estado: o mapa acha o endereço certo (migration_v62)
         ...(isRodrigues ? { call_cep: callCep.replace(/\D/g, '') || null, call_state: newClient.state || null } : {}),
+        ...(isRodrigues && geo && geo.key === addressKey(geoParts) ? { call_lat: geo.lat, call_lng: geo.lng, call_geo_confirmed: true } : {}),
         contact_cpf: contactCpf || null,
         solicitante: solicitante || null,
         driver: scheduledDriver || null,
@@ -1188,7 +1193,7 @@ export default function NovoChamadoPage() {
                 </div>
               )}
               {isRodrigues && callAddress && (
-                <MapButtons verify parts={{ address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity, state: newClient.state, cep: callCep }} />
+                <LocationConfirm parts={geoParts} value={geo} onChange={setGeo} />
               )}
             </div>
           </div>
@@ -1257,7 +1262,7 @@ export default function NovoChamadoPage() {
                   </div>
                 )}
                 {isRodrigues && callAddress && (
-                  <MapButtons verify parts={{ address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity, state: newClient.state, cep: callCep }} />
+                  <LocationConfirm parts={geoParts} value={geo} onChange={setGeo} />
                 )}
               </div>
               <div className="sm:col-span-2">

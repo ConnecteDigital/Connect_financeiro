@@ -26,7 +26,8 @@ import ScheduleFields from '@/components/ScheduleFields'
 import { toastSuccess } from '@/components/Toast'
 import { mapsUrl } from '@/lib/maps'
 import { lookupCep } from '@/lib/cep'
-import MapButtons from '@/components/MapButtons'
+import { LocationConfirm, type ConfirmedPoint } from '@/components/MapButtons'
+import { addressKey } from '@/lib/geo'
 import { getRecentVisitFees, addRecentVisitFee } from '@/lib/recent-visit-fees'
 import { getStockItems, getServiceOrderParts, addServiceOrderParts, adjustStockQuantity, restorePreviousServiceOrderParts } from '@/lib/db/stock'
 import { navigationAddress } from '@/lib/address'
@@ -192,6 +193,9 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
   const [extraApps, setExtraApps] = useState<ExtraAppliance[]>([])
   const [hadExtras, setHadExtras] = useState(false)
   const [isReturnCall, setIsReturnCall] = useState(false)
+  // Local exato no mapa (migration_v66)
+  const [geo, setGeo] = useState<ConfirmedPoint | null>(null)
+  const [hadGeo, setHadGeo] = useState(false)
   const [deviceBrand, setDeviceBrand] = useState('')
   const [technicianId, setTechnicianId] = useState('')
   const [durationMin, setDurationMin] = useState(60)
@@ -237,6 +241,10 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
       setCallState(call.call_state ?? call.client?.state ?? '')
       setCallNeighborhood(call.call_neighborhood ?? '')
       setAddressExtra({ number: call.address_number ?? '', complement: call.address_complement ?? '', reference: call.address_reference ?? '' })
+      if (call.call_geo_confirmed && Number.isFinite(Number(call.call_lat)) && call.call_lat != null) {
+        setGeo({ lat: Number(call.call_lat), lng: Number(call.call_lng), key: addressKey({ address: call.call_address, number: call.address_number, neighborhood: call.call_neighborhood, city: call.call_city }) })
+        setHadGeo(true)
+      }
       setDeviceModel(call.device_model ?? '')
       setDurationMin(Number(call.duration_minutes) || 60)
       setHadModel(!!call.device_model)
@@ -620,6 +628,9 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
     }
   }
 
+  const geoParts = { address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity, state: callState, cep: callCep }
+  const geoOk = !!geo && geo.key === addressKey(geoParts)
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setSaving(true)
@@ -643,6 +654,9 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
         call_city: callCity || null,
         call_neighborhood: callNeighborhood || null,
         ...(isRodrigues ? { call_cep: callCep.replace(/\D/g, '') || null, call_state: callState || null } : {}),
+        // Local no mapa: confirmado → salva; endereço mudou depois de confirmar → apaga o ponto antigo
+        ...(isRodrigues && geoOk ? { call_lat: geo!.lat, call_lng: geo!.lng, call_geo_confirmed: true }
+          : isRodrigues && hadGeo ? { call_lat: null, call_lng: null, call_geo_confirmed: false } : {}),
         ...(isRodrigues ? {
           device_brand: (deviceBrand === 'Outra' ? deviceBrandOther : deviceBrand) || null,
           appliance_type: applianceType || null,
@@ -676,6 +690,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
           call_city: callCity || null,
           call_neighborhood: callNeighborhood || null,
           call_cep: callCep.replace(/\D/g, '') || null,
+          ...(geoOk ? { call_lat: geo!.lat, call_lng: geo!.lng, call_geo_confirmed: true } : {}),
           call_state: callState || null,
           address_number: addressExtra.number || null,
           address_complement: addressExtra.complement || null,
@@ -1010,7 +1025,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
                   </div>
                 )}
                 {isRodrigues && callAddress && (
-                  <MapButtons verify parts={{ address: callAddress, number: addressExtra.number, neighborhood: callNeighborhood, city: callCity, state: callState, cep: callCep }} />
+                  <LocationConfirm parts={geoParts} value={geo} onChange={setGeo} />
                 )}
               </div>
               {isRodrigues && (
