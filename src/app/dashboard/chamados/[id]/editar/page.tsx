@@ -27,7 +27,7 @@ import { toastSuccess } from '@/components/Toast'
 import { mapsUrl } from '@/lib/maps'
 import { lookupCep } from '@/lib/cep'
 import { LocationConfirm, type ConfirmedPoint } from '@/components/MapButtons'
-import { addressKey } from '@/lib/geo'
+import { addressKey, autoHousePoint } from '@/lib/geo'
 import { getRecentVisitFees, addRecentVisitFee } from '@/lib/recent-visit-fees'
 import { getStockItems, getServiceOrderParts, addServiceOrderParts, adjustStockQuantity, restorePreviousServiceOrderParts } from '@/lib/db/stock'
 import { navigationAddress } from '@/lib/address'
@@ -637,6 +637,10 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
     setError('')
 
     try {
+      // Local no mapa: o pino conferido; sem ele, o ponto da casa achado pelo Google (número exato)
+      const geoPoint = isRodrigues
+        ? (geoOk ? geo : (callAddress.trim() ? await autoHousePoint(geoParts) : null))
+        : null
       // 1. Atualizar chamado
       await updateCall(id, {
         date: callDate,
@@ -655,7 +659,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
         call_neighborhood: callNeighborhood || null,
         ...(isRodrigues ? { call_cep: callCep.replace(/\D/g, '') || null, call_state: callState || null } : {}),
         // Local no mapa: confirmado → salva; endereço mudou depois de confirmar → apaga o ponto antigo
-        ...(isRodrigues && geoOk ? { call_lat: geo!.lat, call_lng: geo!.lng, call_geo_confirmed: true }
+        ...(isRodrigues && geoPoint ? { call_lat: geoPoint.lat, call_lng: geoPoint.lng, call_geo_confirmed: true }
           : isRodrigues && hadGeo ? { call_lat: null, call_lng: null, call_geo_confirmed: false } : {}),
         ...(isRodrigues ? {
           device_brand: (deviceBrand === 'Outra' ? deviceBrandOther : deviceBrand) || null,
@@ -690,7 +694,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
           call_city: callCity || null,
           call_neighborhood: callNeighborhood || null,
           call_cep: callCep.replace(/\D/g, '') || null,
-          ...(geoOk ? { call_lat: geo!.lat, call_lng: geo!.lng, call_geo_confirmed: true } : {}),
+          ...(geoPoint ? { call_lat: geoPoint.lat, call_lng: geoPoint.lng, call_geo_confirmed: true } : {}),
           call_state: callState || null,
           address_number: addressExtra.number || null,
           address_complement: addressExtra.complement || null,

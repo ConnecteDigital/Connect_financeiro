@@ -12,7 +12,25 @@ export const DEFAULT_CENTER: GeoPoint = { lat: -19.9191, lng: -43.9386 }
 export const addressKey = (p: AddressParts) =>
   [p.address, p.number, p.neighborhood, p.city].map(v => String(v ?? '').trim().toLowerCase()).join('|')
 
+// Google primeiro (quando a chave está configurada), senão o mapa gratuito
 export async function geocodeAddress(p: AddressParts): Promise<GeoHit | null> {
+  const { hasGoogleMaps, googleGeocode } = await import('@/lib/google-maps')
+  if (hasGoogleMaps()) {
+    const hit = await googleGeocode(p)
+    if (hit) return hit
+  }
+  return osmGeocode(p)
+}
+
+// Sem conferir o pino: só usa o ponto quando o Google achou a casa (número exato)
+export async function autoHousePoint(p: AddressParts): Promise<GeoPoint | null> {
+  const { hasGoogleMaps, googleGeocode } = await import('@/lib/google-maps')
+  if (!hasGoogleMaps()) return null
+  const hit = await googleGeocode(p)
+  return hit && hit.precision === 'casa' ? { lat: hit.lat, lng: hit.lng } : null
+}
+
+async function osmGeocode(p: AddressParts): Promise<GeoHit | null> {
   const qs = new URLSearchParams({
     street: String(p.address ?? ''), number: String(p.number ?? ''), neighborhood: String(p.neighborhood ?? ''),
     city: String(p.city ?? ''), state: String(p.state ?? ''),

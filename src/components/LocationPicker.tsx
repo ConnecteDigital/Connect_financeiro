@@ -7,6 +7,7 @@ import Portal from '@/components/Portal'
 import { geocodeAddress, DEFAULT_CENTER, type GeoPoint, type GeoPrecision } from '@/lib/geo'
 import { geoAddress, navigationAddress, type AddressParts } from '@/lib/address'
 import { googleMapsUrl } from '@/lib/maps'
+import { hasGoogleMaps, loadGoogleMaps } from '@/lib/google-maps'
 
 const ZOOM: Record<GeoPrecision, number> = { casa: 18, rua: 17, bairro: 15, cidade: 13 }
 const HINT: Record<GeoPrecision | 'nada', string> = {
@@ -37,7 +38,43 @@ export default function LocationPicker({ parts, initial, onConfirm, onClose }: {
     if (!el) return
     let alive = true
     let map: any
+    // Pino colocado: mostra o resultado da busca (ou o já salvo)
+    const afterMap = async (place: (p: GeoPoint) => void, setView: (p: GeoPoint, z: number) => void) => {
+      if (initial) { place(initial); return }
+      const hit = await geocodeAddress(parts)
+      if (!alive) return
+      setLoading(false)
+      if (hit) {
+        setView(hit, ZOOM[hit.precision])
+        place({ lat: hit.lat, lng: hit.lng })
+        setHint(HINT[hit.precision])
+      } else setHint(HINT.nada)
+    }
     ;(async () => {
+      // Google Maps (com satélite) quando a chave está configurada
+      const g = hasGoogleMaps() ? await loadGoogleMaps() : null
+      if (!alive) return
+      if (g) {
+        const start = initial ?? DEFAULT_CENTER
+        const gmap = new g.maps.Map(el, {
+          center: start, zoom: initial ? 19 : 13, gestureHandling: 'greedy', clickableIcons: false,
+          streetViewControl: false, fullscreenControl: false, mapTypeControl: true,
+          mapTypeControlOptions: { mapTypeIds: ['roadmap', 'hybrid'] },
+        })
+        let marker: any = null
+        const place = (p: GeoPoint) => {
+          setPoint(p)
+          if (marker) marker.setPosition(p)
+          else {
+            marker = new g.maps.Marker({ position: p, map: gmap, draggable: true })
+            marker.addListener('dragend', () => { const ll = marker.getPosition(); setPoint({ lat: ll.lat(), lng: ll.lng() }) })
+          }
+        }
+        mapRef.current = { setView: (ll: [number, number], z: number) => { gmap.setCenter({ lat: ll[0], lng: ll[1] }); gmap.setZoom(z) }, _placePin: place }
+        gmap.addListener('click', (e: any) => place({ lat: e.latLng.lat(), lng: e.latLng.lng() }))
+        await afterMap(place, (p, z) => { gmap.setCenter({ lat: p.lat, lng: p.lng }); gmap.setZoom(z + 1) })
+        return
+      }
       const L = (await import('leaflet')).default
       if (!alive) return
       const start = initial ?? DEFAULT_CENTER
@@ -61,15 +98,7 @@ export default function LocationPicker({ parts, initial, onConfirm, onClose }: {
       }
       ;(map as any)._placePin = place
       map.on('click', (e: any) => place({ lat: e.latlng.lat, lng: e.latlng.lng }))
-      if (initial) { place(initial); return }
-      const hit = await geocodeAddress(parts)
-      if (!alive) return
-      setLoading(false)
-      if (hit) {
-        map.setView([hit.lat, hit.lng], ZOOM[hit.precision])
-        place({ lat: hit.lat, lng: hit.lng })
-        setHint(HINT[hit.precision])
-      } else setHint(HINT.nada)
+      await afterMap(place, (p, z) => map.setView([p.lat, p.lng], z))
     })().catch(e => { console.error(e); setLoading(false); setHint(HINT.nada) })
     return () => { alive = false; map?.remove(); mapRef.current = null; markerRef.current = null }
   }, [el]) // eslint-disable-line react-hooks/exhaustive-deps

@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigation, MapPin, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { mapsUrl, googleMapsUrl, wazePointUrl, googlePointUrl } from '@/lib/maps'
 import { navigationAddress, geoAddress, type AddressParts } from '@/lib/address'
-import { addressKey, type GeoPoint } from '@/lib/geo'
+import { addressKey, autoHousePoint, type GeoPoint } from '@/lib/geo'
 import { createClient } from '@/lib/supabase/client'
 import LocationPicker from '@/components/LocationPicker'
 
@@ -16,6 +16,16 @@ export default function MapButtons({ parts, point = null, callId }: { parts: Add
   const [pt, setPt] = useState<GeoPoint | null>(point)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
+  // Chamado sem local conferido: o Google acha o ponto da casa (número exato) na hora
+  const [autoPt, setAutoPt] = useState<GeoPoint | null>(null)
+  const addrKey = addressKey(parts)
+  useEffect(() => {
+    if (pt) return
+    let alive = true
+    autoHousePoint(parts).then(p => { if (alive) setAutoPt(p) })
+    return () => { alive = false }
+  }, [pt, addrKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const target = pt ?? autoPt
 
   async function save(p: GeoPoint) {
     setOpen(false); setError('')
@@ -28,11 +38,11 @@ export default function MapButtons({ parts, point = null, callId }: { parts: Add
   return (
     <>
       <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
-        <a href={pt ? wazePointUrl(pt.lat, pt.lng) : mapsUrl(navigationAddress(parts))} target="_blank" rel="noopener noreferrer"
+        <a href={target ? wazePointUrl(target.lat, target.lng) : mapsUrl(navigationAddress(parts))} target="_blank" rel="noopener noreferrer"
           className="flex items-center justify-center gap-2 text-sm font-bold px-4 py-3 rounded-xl bg-blue-600 text-white hover:bg-blue-700 active:scale-[0.98] transition shadow-sm">
           <Navigation className="w-4 h-4" /> Abrir no Waze
         </a>
-        <a href={pt ? googlePointUrl(pt.lat, pt.lng) : googleMapsUrl(geoAddress(parts))} target="_blank" rel="noopener noreferrer"
+        <a href={target ? googlePointUrl(target.lat, target.lng) : googleMapsUrl(geoAddress(parts))} target="_blank" rel="noopener noreferrer"
           className="flex items-center justify-center gap-1.5 text-sm font-bold px-3 py-3 rounded-xl bg-white border border-slate-200 text-slate-700 active:scale-[0.98] transition">
           <MapPin className="w-4 h-4 text-red-500" /> Google Maps
         </a>
@@ -40,6 +50,7 @@ export default function MapButtons({ parts, point = null, callId }: { parts: Add
       <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
         {pt
           ? <span className="flex items-center gap-1 text-emerald-700 font-medium"><CheckCircle2 className="w-3.5 h-3.5" /> Local exato no mapa</span>
+          : autoPt ? <span className="flex items-center gap-1 text-emerald-700 font-medium"><CheckCircle2 className="w-3.5 h-3.5" /> Número achado pelo Google</span>
           : <span className="flex items-center gap-1 text-amber-700 font-medium"><AlertTriangle className="w-3.5 h-3.5" /> Local não conferido no mapa</span>}
         {callId && (
           <button type="button" onClick={() => setOpen(true)} className="font-semibold underline text-slate-600">
@@ -48,7 +59,7 @@ export default function MapButtons({ parts, point = null, callId }: { parts: Add
         )}
       </div>
       {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
-      {open && <LocationPicker parts={parts} initial={pt} onConfirm={save} onClose={() => setOpen(false)} />}
+      {open && <LocationPicker parts={parts} initial={pt ?? autoPt} onConfirm={save} onClose={() => setOpen(false)} />}
     </>
   )
 }

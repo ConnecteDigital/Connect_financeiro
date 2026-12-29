@@ -25,7 +25,7 @@ import { useTenant } from '@/lib/tenant-context'
 import { createClient } from '@/lib/supabase/client'
 import { mapsUrl } from '@/lib/maps'
 import { LocationConfirm, type ConfirmedPoint } from '@/components/MapButtons'
-import { addressKey } from '@/lib/geo'
+import { addressKey, autoHousePoint } from '@/lib/geo'
 import { lookupCep } from '@/lib/cep'
 import { getRecentVisitFees, addRecentVisitFee } from '@/lib/recent-visit-fees'
 import { getStockItems, addServiceOrderParts, adjustStockQuantity } from '@/lib/db/stock'
@@ -547,6 +547,10 @@ export default function NovoChamadoPage() {
         }
       }
 
+      // Local no mapa: o pino conferido; sem ele, o ponto da casa achado pelo Google (número exato)
+      const geoPoint = isRodrigues
+        ? (geo && geo.key === addressKey(geoParts) ? geo : (callAddress.trim() ? await autoHousePoint(geoParts) : null))
+        : null
       const callPayload: Record<string, unknown> = {
         date: callDate,
         call_time: callTime || null,
@@ -565,7 +569,7 @@ export default function NovoChamadoPage() {
         call_neighborhood: callNeighborhood || null,
         // CEP e estado: o mapa acha o endereço certo (migration_v62)
         ...(isRodrigues ? { call_cep: callCep.replace(/\D/g, '') || null, call_state: newClient.state || null } : {}),
-        ...(isRodrigues && geo && geo.key === addressKey(geoParts) ? { call_lat: geo.lat, call_lng: geo.lng, call_geo_confirmed: true } : {}),
+        ...(isRodrigues && geoPoint ? { call_lat: geoPoint.lat, call_lng: geoPoint.lng, call_geo_confirmed: true } : {}),
         contact_cpf: contactCpf || null,
         solicitante: solicitante || null,
         driver: scheduledDriver || null,
