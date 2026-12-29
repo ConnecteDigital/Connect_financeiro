@@ -7,7 +7,7 @@ import Portal from '@/components/Portal'
 import { geocodeAddress, DEFAULT_CENTER, type GeoPoint, type GeoPrecision } from '@/lib/geo'
 import { geoAddress, navigationAddress, type AddressParts } from '@/lib/address'
 import { googleMapsUrl } from '@/lib/maps'
-import { hasGoogleMaps, loadGoogleMaps } from '@/lib/google-maps'
+import { hasGoogleMaps, loadGoogleMaps, googleReverse, sameStreet } from '@/lib/google-maps'
 
 const ZOOM: Record<GeoPrecision, number> = { casa: 18, rua: 17, bairro: 15, cidade: 13 }
 const HINT: Record<GeoPrecision | 'nada', string> = {
@@ -33,6 +33,16 @@ export default function LocationPicker({ parts, initial, onConfirm, onClose }: {
   const [hint, setHint] = useState(initial ? 'Local já marcado. Se estiver errado, arraste o pino.' : 'Procurando o endereço no mapa...')
   const [loading, setLoading] = useState(!initial)
   const [locating, setLocating] = useState(false)
+  // Com o Google: em que rua o pino está (confere com a rua do cliente)
+  const [pinAt, setPinAt] = useState<{ street: string; label: string } | null>(null)
+  useEffect(() => {
+    if (!point || !hasGoogleMaps()) return
+    let alive = true
+    const t = setTimeout(() => googleReverse(point.lat, point.lng).then(r => { if (alive) setPinAt(r) }), 400)
+    return () => { alive = false; clearTimeout(t) }
+  }, [point])
+  const street = String(parts.address ?? '').trim()
+  const wrongStreet = !!pinAt?.street && !!street && !sameStreet(pinAt.street, street)
 
   useEffect(() => {
     if (!el) return
@@ -130,6 +140,13 @@ export default function LocationPicker({ parts, initial, onConfirm, onClose }: {
           {loading && <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0 mt-0.5" />}<span>{hint}</span>
         </div>
         <div ref={setEl} className="flex-1 min-h-0 z-0" />
+        {pinAt && (
+          <div className={`px-4 py-2 text-xs font-medium ${wrongStreet ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800'}`}>
+            {wrongStreet
+              ? <>⚠ O pino está na <b>{pinAt.street}</b>, não na {street}. Arraste até a casa certa antes de confirmar.</>
+              : <>📍 Pino em: {pinAt.label}</>}
+          </div>
+        )}
         <div className="px-4 pt-3 pb-4 space-y-2 border-t border-slate-100">
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={useMyLocation} disabled={locating}
@@ -141,7 +158,7 @@ export default function LocationPicker({ parts, initial, onConfirm, onClose }: {
               <ExternalLink className="w-4 h-4" /> Comparar no Google
             </a>
           </div>
-          <button type="button" onClick={() => point && onConfirm(point)} disabled={!point}
+          <button type="button" onClick={() => point && (!wrongStreet || confirm(`O pino não está na ${street}. Confirmar mesmo assim?`)) && onConfirm(point)} disabled={!point}
             className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl text-base font-bold text-white disabled:opacity-50"
             style={{ background: 'var(--primary)' }}>
             <Check className="w-5 h-5" /> Confirmar local

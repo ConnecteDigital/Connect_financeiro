@@ -62,3 +62,25 @@ export async function googleGeocode(p: AddressParts): Promise<GeoHit | null> {
     return null
   }
 }
+
+// Em que rua o pino está (pra avisar quando não é a rua do cliente)
+export async function googleReverse(lat: number, lng: number): Promise<{ street: string; label: string } | null> {
+  const g = await loadGoogleMaps()
+  if (!g) return null
+  try {
+    const { results } = await new g.maps.Geocoder().geocode({ location: { lat, lng } })
+    const r = (results ?? [])[0]
+    if (!r) return null
+    const route = (r.address_components ?? []).find((a: any) => a.types.includes('route'))
+    return { street: route?.long_name ?? '', label: r.formatted_address ?? '' }
+  } catch { return null }
+}
+
+// "R. Dom Sebastião Leme" x "Rua Dom Sebastião Leme": compara sem o tipo da rua
+export function sameStreet(a: string, b: string): boolean {
+  const clean = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/^(rua|r\.?|avenida|av\.?|travessa|tv\.?|alameda|al\.?|praca|pca\.?|rodovia|rod\.?|estrada|est\.?|beco)\s+/, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim()
+  const x = clean(a), y = clean(b)
+  return !!x && !!y && (x === y || x.includes(y) || y.includes(x))
+}
