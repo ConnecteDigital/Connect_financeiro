@@ -128,14 +128,12 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
           <p className="text-slate-800 font-medium mt-0.5 capitalize">{dateLabel}{time ? ` · ${time}${endTime ? ` às ${endTime}` : ''}` : ' · qualquer horário'}</p>
         </div>
 
-        {/* Taxa de visita cobrada do cliente (cadastrada no agendamento) */}
+        {/* Valor da visita (cadastrado no agendamento): só pra o técnico saber — ele não cobra nem recebe */}
         {Number(call.visit_fee) > 0 && (
           <div>
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Taxa de visita</p>
-            <p className="text-slate-800 font-medium mt-0.5">
-              R$ {Number(call.visit_fee).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-              {call.visit_fee_payment ? <span className="text-slate-500 font-normal"> · paga em {call.visit_fee_payment}</span> : null}
-            </p>
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Valor da visita</p>
+            <p className="text-slate-800 font-medium mt-0.5">R$ {Number(call.visit_fee).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
+            <p className="text-xs text-slate-400">Só pra informação: o técnico não cobra nem recebe esse valor.</p>
           </div>
         )}
 
