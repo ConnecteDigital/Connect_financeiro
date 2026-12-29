@@ -133,7 +133,6 @@ export default function TecnicoCallView({ call, lock, onChanged }: {
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Valor da visita</p>
             <p className="text-slate-800 font-medium mt-0.5">R$ {Number(call.visit_fee).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
-            <p className="text-xs text-slate-400">Só pra informação: o técnico não cobra nem recebe esse valor.</p>
           </div>
         )}
 
