@@ -52,11 +52,26 @@ export async function googleGeocode(p: AddressParts): Promise<GeoHit | null> {
     const { results } = await new g.maps.Geocoder().geocode({ address, componentRestrictions: { country: 'BR' }, region: 'BR' })
     // Só aceita resultado da mesma cidade (evita rua de mesmo nome em outra cidade)
     const c = norm(city)
-    const ok = (results ?? []).find((r: any) => !c || (r.address_components ?? []).some((a: any) =>
+    const comp = (r: any, type: string) => (r.address_components ?? []).find((a: any) => a.types.includes(type))?.long_name ?? ''
+    const inCity = (results ?? []).filter((r: any) => !c || (r.address_components ?? []).some((a: any) =>
       (a.types.includes('administrative_area_level_2') || a.types.includes('locality')) && norm(a.long_name) === c))
-    if (!ok) return null
-    const loc = ok.geometry.location
-    return { lat: loc.lat(), lng: loc.lng(), precision: PRECISION[ok.geometry.location_type] ?? 'cidade', label: ok.formatted_address ?? '' }
+    if (!inCity.length) return null
+    // A casa só vale quando o Google confirma a MESMA rua e o MESMO número
+    // (sem "partial_match", que é quando ele chuta outra rua ou o centro do CEP)
+    const wantStreet = String(p.address ?? '').trim()
+    const wantNumber = String(p.number ?? '').replace(/\D/g, '')
+    const grade = (r: any): GeoPrecision => {
+      const streetOk = !!wantStreet && sameStreet(comp(r, 'route'), wantStreet)
+      const numberOk = !!wantNumber && comp(r, 'street_number').replace(/\D/g, '') === wantNumber
+      const type = r.geometry?.location_type
+      if (streetOk && numberOk && !r.partial_match && (type === 'ROOFTOP' || type === 'RANGE_INTERPOLATED')) return 'casa'
+      if (streetOk) return 'rua'
+      return PRECISION[type] === 'cidade' ? 'cidade' : 'bairro'
+    }
+    const rank: Record<GeoPrecision, number> = { casa: 0, rua: 1, bairro: 2, cidade: 3 }
+    const best = inCity.map((r: any) => ({ r, g: grade(r) })).sort((a: any, b: any) => rank[a.g as GeoPrecision] - rank[b.g as GeoPrecision])[0]
+    const loc = best.r.geometry.location
+    return { lat: loc.lat(), lng: loc.lng(), precision: best.g, label: best.r.formatted_address ?? '' }
   } catch (e) {
     console.error('Google geocode', e)
     return null

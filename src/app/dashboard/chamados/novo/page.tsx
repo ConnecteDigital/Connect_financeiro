@@ -548,8 +548,9 @@ export default function NovoChamadoPage() {
       }
 
       // Local no mapa: o pino conferido; sem ele, o ponto da casa achado pelo Google (número exato)
+      const manualGeo = !!geo && geo.key === addressKey(geoParts)
       const geoPoint = isRodrigues
-        ? (geo && geo.key === addressKey(geoParts) ? geo : (callAddress.trim() ? await autoHousePoint(geoParts) : null))
+        ? (manualGeo ? geo : (callAddress.trim() ? await autoHousePoint(geoParts) : null))
         : null
       const callPayload: Record<string, unknown> = {
         date: callDate,
@@ -569,7 +570,7 @@ export default function NovoChamadoPage() {
         call_neighborhood: callNeighborhood || null,
         // CEP e estado: o mapa acha o endereço certo (migration_v62)
         ...(isRodrigues ? { call_cep: callCep.replace(/\D/g, '') || null, call_state: newClient.state || null } : {}),
-        ...(isRodrigues && geoPoint ? { call_lat: geoPoint.lat, call_lng: geoPoint.lng, call_geo_confirmed: true } : {}),
+        ...(isRodrigues && geoPoint ? { call_lat: geoPoint.lat, call_lng: geoPoint.lng, call_geo_confirmed: true, call_geo_source: manualGeo ? 'manual' : 'google' } : {}),
         contact_cpf: contactCpf || null,
         solicitante: solicitante || null,
         driver: scheduledDriver || null,

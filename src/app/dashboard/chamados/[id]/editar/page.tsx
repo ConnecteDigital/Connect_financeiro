@@ -196,6 +196,8 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
   // Local exato no mapa (migration_v66)
   const [geo, setGeo] = useState<ConfirmedPoint | null>(null)
   const [hadGeo, setHadGeo] = useState(false)
+  const [geoLoaded, setGeoLoaded] = useState<{ lat: number; lng: number } | null>(null)
+  const [geoSource, setGeoSource] = useState<'manual' | 'google' | null>(null)
   const [deviceBrand, setDeviceBrand] = useState('')
   const [technicianId, setTechnicianId] = useState('')
   const [durationMin, setDurationMin] = useState(60)
@@ -244,6 +246,8 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
       if (call.call_geo_confirmed && Number.isFinite(Number(call.call_lat)) && call.call_lat != null) {
         setGeo({ lat: Number(call.call_lat), lng: Number(call.call_lng), key: addressKey({ address: call.call_address, number: call.address_number, neighborhood: call.call_neighborhood, city: call.call_city }) })
         setHadGeo(true)
+        setGeoLoaded({ lat: Number(call.call_lat), lng: Number(call.call_lng) })
+        setGeoSource(call.call_geo_source === 'google' ? 'google' : call.call_geo_source === 'manual' ? 'manual' : null)
       }
       setDeviceModel(call.device_model ?? '')
       setDurationMin(Number(call.duration_minutes) || 60)
@@ -641,6 +645,8 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
       const geoPoint = isRodrigues
         ? (geoOk ? geo : (callAddress.trim() ? await autoHousePoint(geoParts) : null))
         : null
+      // Ponto novo (marcado agora ou achado agora): grava de onde veio; o que já estava fica como estava
+      const geoChanged = !geoOk || !hadGeo || geo?.lat !== geoLoaded?.lat || geo?.lng !== geoLoaded?.lng
       // 1. Atualizar chamado
       await updateCall(id, {
         date: callDate,
@@ -659,8 +665,8 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
         call_neighborhood: callNeighborhood || null,
         ...(isRodrigues ? { call_cep: callCep.replace(/\D/g, '') || null, call_state: callState || null } : {}),
         // Local no mapa: confirmado → salva; endereço mudou depois de confirmar → apaga o ponto antigo
-        ...(isRodrigues && geoPoint ? { call_lat: geoPoint.lat, call_lng: geoPoint.lng, call_geo_confirmed: true }
-          : isRodrigues && hadGeo ? { call_lat: null, call_lng: null, call_geo_confirmed: false } : {}),
+        ...(isRodrigues && geoPoint ? { call_lat: geoPoint.lat, call_lng: geoPoint.lng, call_geo_confirmed: true, ...(geoChanged ? { call_geo_source: geoOk ? 'manual' : 'google' } : {}) }
+          : isRodrigues && hadGeo ? { call_lat: null, call_lng: null, call_geo_confirmed: false, call_geo_source: null } : {}),
         ...(isRodrigues ? {
           device_brand: (deviceBrand === 'Outra' ? deviceBrandOther : deviceBrand) || null,
           appliance_type: applianceType || null,
@@ -694,7 +700,7 @@ export default function EditarChamadoPage({ params }: { params: Promise<{ id: st
           call_city: callCity || null,
           call_neighborhood: callNeighborhood || null,
           call_cep: callCep.replace(/\D/g, '') || null,
-          ...(geoPoint ? { call_lat: geoPoint.lat, call_lng: geoPoint.lng, call_geo_confirmed: true } : {}),
+          ...(geoPoint ? { call_lat: geoPoint.lat, call_lng: geoPoint.lng, call_geo_confirmed: true, call_geo_source: geoOk ? (geoSource ?? 'manual') : 'google' } : {}),
           call_state: callState || null,
           address_number: addressExtra.number || null,
           address_complement: addressExtra.complement || null,

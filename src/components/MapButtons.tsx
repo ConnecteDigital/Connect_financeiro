@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Navigation, MapPin, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { mapsUrl, googleMapsUrl, wazePointUrl, googlePointUrl } from '@/lib/maps'
 import { navigationAddress, geoAddress, type AddressParts } from '@/lib/address'
-import { addressKey, autoHousePoint, type GeoPoint } from '@/lib/geo'
+import { addressKey, autoHousePoint, type GeoPoint, type GeoSource } from '@/lib/geo'
 import { createClient } from '@/lib/supabase/client'
 import LocationPicker from '@/components/LocationPicker'
 
@@ -12,8 +12,9 @@ import LocationPicker from '@/components/LocationPicker'
 // Com o local conferido no mapa (point), os dois abrem direto nas
 // coordenadas — sem o Waze procurar o texto e cair numa rua de mesmo nome.
 // callId: mostra "Corrigir local no mapa" (técnico no cliente ou gestor).
-export default function MapButtons({ parts, point = null, callId }: { parts: AddressParts; point?: GeoPoint | null; callId?: string }) {
+export default function MapButtons({ parts, point = null, callId }: { parts: AddressParts; point?: (GeoPoint & { source?: GeoSource | null }) | null; callId?: string }) {
   const [pt, setPt] = useState<GeoPoint | null>(point)
+  const [source, setSource] = useState<GeoSource | null>(point?.source ?? null)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
   // Chamado sem local conferido: o Google acha o ponto da casa (número exato) na hora
@@ -32,7 +33,7 @@ export default function MapButtons({ parts, point = null, callId }: { parts: Add
     if (!callId) return
     const { error: e } = await createClient().rpc('set_call_location', { p_call_id: callId, p_lat: p.lat, p_lng: p.lng })
     if (e) { console.error(e); setError(/set_call_location/.test(e.message ?? '') ? 'Falta atualizar o sistema (migration_v66).' : 'Não foi possível salvar o local.'); return }
-    setPt(p)
+    setPt(p); setSource('manual')
   }
 
   return (
@@ -49,7 +50,7 @@ export default function MapButtons({ parts, point = null, callId }: { parts: Add
       </div>
       <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
         {pt
-          ? <span className="flex items-center gap-1 text-emerald-700 font-medium"><CheckCircle2 className="w-3.5 h-3.5" /> Local exato no mapa</span>
+          ? <span className="flex items-center gap-1 text-emerald-700 font-medium"><CheckCircle2 className="w-3.5 h-3.5" /> {source === 'google' ? 'Número achado pelo Google' : source === 'manual' ? 'Local conferido no mapa' : 'Local exato no mapa'}</span>
           : autoPt ? <span className="flex items-center gap-1 text-emerald-700 font-medium"><CheckCircle2 className="w-3.5 h-3.5" /> Número achado pelo Google</span>
           : <span className="flex items-center gap-1 text-amber-700 font-medium"><AlertTriangle className="w-3.5 h-3.5" /> Local não conferido no mapa</span>}
         {callId && (

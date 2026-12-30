@@ -2,6 +2,8 @@ import type { AddressParts } from '@/lib/address'
 
 // Local exato do chamado no mapa (migration_v66)
 export interface GeoPoint { lat: number; lng: number }
+// De onde veio o ponto (migration_v67): pessoa conferiu ou o app achou pelo Google
+export type GeoSource = 'manual' | 'google'
 export type GeoPrecision = 'casa' | 'rua' | 'bairro' | 'cidade'
 export interface GeoHit extends GeoPoint { precision: GeoPrecision; label: string }
 
@@ -44,8 +46,8 @@ async function osmGeocode(p: AddressParts): Promise<GeoHit | null> {
 }
 
 // Coordenadas salvas no chamado (só valem se alguém conferiu o pino)
-export function callPoint(call: any): GeoPoint | null {
+export function callPoint(call: any): (GeoPoint & { source: GeoSource | null }) | null {
   const lat = Number(call?.call_lat), lng = Number(call?.call_lng)
   if (!call?.call_geo_confirmed || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null
-  return { lat, lng }
+  return { lat, lng, source: call?.call_geo_source === 'manual' || call?.call_geo_source === 'google' ? call.call_geo_source : null }
 }
