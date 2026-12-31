@@ -63,9 +63,11 @@ export async function googleGeocode(p: AddressParts): Promise<GeoHit | null> {
     const grade = (r: any): GeoPrecision => {
       const streetOk = !!wantStreet && sameStreet(comp(r, 'route'), wantStreet)
       const numberOk = !!wantNumber && comp(r, 'street_number').replace(/\D/g, '') === wantNumber
+      // Rua de mesmo nome em outro bairro: o CEP e o bairro entregam
+      const placeOk = cepMatches(comp(r, 'postal_code'), cep) && neighborhoodMatches(neighborhoodOf(r), String(p.neighborhood ?? ''))
       const type = r.geometry?.location_type
-      if (streetOk && numberOk && !r.partial_match && (type === 'ROOFTOP' || type === 'RANGE_INTERPOLATED')) return 'casa'
-      if (streetOk) return 'rua'
+      if (streetOk && numberOk && placeOk && !r.partial_match && (type === 'ROOFTOP' || type === 'RANGE_INTERPOLATED')) return 'casa'
+      if (streetOk && placeOk) return 'rua'
       return PRECISION[type] === 'cidade' ? 'cidade' : 'bairro'
     }
     const rank: Record<GeoPrecision, number> = { casa: 0, rua: 1, bairro: 2, cidade: 3 }
@@ -78,8 +80,32 @@ export async function googleGeocode(p: AddressParts): Promise<GeoHit | null> {
   }
 }
 
+// Bairro de um resultado do Google
+const neighborhoodOf = (r: any) => {
+  const list = r?.address_components ?? []
+  const pick = (t: string) => list.find((a: any) => a.types.includes(t))?.long_name ?? ''
+  return pick('sublocality_level_1') || pick('sublocality') || pick('neighborhood')
+}
+
+// CEP: confere os 5 primeiros números (sem CEP de um dos lados, não reprova)
+export function cepMatches(got: string, want: string): boolean {
+  const a = String(got ?? '').replace(/\D/g, ''), b = String(want ?? '').replace(/\D/g, '')
+  return a.length < 5 || b.length < 5 || a.slice(0, 5) === b.slice(0, 5)
+}
+
+// Bairro: "Tancredo Neves (Justinópolis)" x "Justinópolis" vale (sem bairro de um dos lados, não reprova)
+export function neighborhoodMatches(got: string, want: string): boolean {
+  const clean = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  const a = clean(got), b = clean(want)
+  if (!a || !b) return true
+  if (a === b || a.includes(b) || b.includes(a)) return true
+  // partes entre parênteses ou depois de traço: "Tancredo Neves (Justinópolis)"
+  const parts = b.split(/\s*[()\-/]\s*/).map(x => x.trim()).filter(x => x.length >= 4)
+  return parts.some(x => a.includes(x) || x.includes(a))
+}
+
 // Em que rua o pino está (pra avisar quando não é a rua do cliente)
-export async function googleReverse(lat: number, lng: number): Promise<{ street: string; label: string } | null> {
+export async function googleReverse(lat: number, lng: number): Promise<{ street: string; label: string; neighborhood?: string; cep?: string } | null> {
   const g = await loadGoogleMaps()
   if (!g) return null
   try {
@@ -87,7 +113,8 @@ export async function googleReverse(lat: number, lng: number): Promise<{ street:
     const r = (results ?? [])[0]
     if (!r) return null
     const route = (r.address_components ?? []).find((a: any) => a.types.includes('route'))
-    return { street: route?.long_name ?? '', label: r.formatted_address ?? '' }
+    const postal = (r.address_components ?? []).find((a: any) => a.types.includes('postal_code'))
+    return { street: route?.long_name ?? '', label: r.formatted_address ?? '', neighborhood: neighborhoodOf(r), cep: postal?.long_name ?? '' }
   } catch { return null }
 }
 

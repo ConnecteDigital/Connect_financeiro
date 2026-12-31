@@ -7,7 +7,7 @@ import Portal from '@/components/Portal'
 import { geocodeAddress, DEFAULT_CENTER, type GeoPoint, type GeoPrecision } from '@/lib/geo'
 import { geoAddress, navigationAddress, type AddressParts } from '@/lib/address'
 import { googleMapsUrl } from '@/lib/maps'
-import { hasGoogleMaps, loadGoogleMaps, googleReverse, sameStreet } from '@/lib/google-maps'
+import { hasGoogleMaps, loadGoogleMaps, googleReverse, sameStreet, cepMatches, neighborhoodMatches } from '@/lib/google-maps'
 
 const ZOOM: Record<GeoPrecision, number> = { casa: 18, rua: 17, bairro: 15, cidade: 13 }
 const HINT: Record<GeoPrecision | 'nada', string> = {
@@ -34,7 +34,7 @@ export default function LocationPicker({ parts, initial, onConfirm, onClose }: {
   const [loading, setLoading] = useState(!initial)
   const [locating, setLocating] = useState(false)
   // Com o Google: em que rua o pino está (confere com a rua do cliente)
-  const [pinAt, setPinAt] = useState<{ street: string; label: string } | null>(null)
+  const [pinAt, setPinAt] = useState<{ street: string; label: string; neighborhood?: string; cep?: string } | null>(null)
   useEffect(() => {
     if (!point || !hasGoogleMaps()) return
     let alive = true
@@ -43,6 +43,10 @@ export default function LocationPicker({ parts, initial, onConfirm, onClose }: {
   }, [point])
   const street = String(parts.address ?? '').trim()
   const wrongStreet = !!pinAt?.street && !!street && !sameStreet(pinAt.street, street)
+  // Mesma rua, mas em outro bairro / outro CEP (rua de mesmo nome em outro lugar)
+  const wantBairro = String(parts.neighborhood ?? '').trim()
+  const wrongPlace = !!pinAt && !wrongStreet && (!neighborhoodMatches(pinAt.neighborhood ?? '', wantBairro) || !cepMatches(pinAt.cep ?? '', String(parts.cep ?? '')))
+  const pinWrong = wrongStreet || wrongPlace
 
   useEffect(() => {
     if (!el) return
@@ -141,9 +145,11 @@ export default function LocationPicker({ parts, initial, onConfirm, onClose }: {
         </div>
         <div ref={setEl} className="flex-1 min-h-0 z-0" />
         {pinAt && (
-          <div className={`px-4 py-2 text-xs font-medium ${wrongStreet ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800'}`}>
+          <div className={`px-4 py-2 text-xs font-medium ${pinWrong ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800'}`}>
             {wrongStreet
               ? <>⚠ O pino está na <b>{pinAt.street}</b>, não na {street}. Arraste até a casa certa antes de confirmar.</>
+              : wrongPlace
+              ? <>⚠ Essa {street} fica em <b>{pinAt.neighborhood || pinAt.label}</b>{pinAt.cep ? ` (CEP ${pinAt.cep})` : ''}, não em {wantBairro || 'o bairro do cliente'}. Pode ser outra rua com o mesmo nome: confira antes de confirmar.</>
               : <>📍 Pino em: {pinAt.label}</>}
           </div>
         )}
@@ -158,7 +164,7 @@ export default function LocationPicker({ parts, initial, onConfirm, onClose }: {
               <ExternalLink className="w-4 h-4" /> Comparar no Google
             </a>
           </div>
-          <button type="button" onClick={() => point && (!wrongStreet || confirm(`O pino não está na ${street}. Confirmar mesmo assim?`)) && onConfirm(point)} disabled={!point}
+          <button type="button" onClick={() => point && (!pinWrong || confirm(wrongStreet ? `O pino não está na ${street}. Confirmar mesmo assim?` : `O pino está em outro bairro/CEP. Confirmar mesmo assim?`)) && onConfirm(point)} disabled={!point}
             className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl text-base font-bold text-white disabled:opacity-50"
             style={{ background: 'var(--primary)' }}>
             <Check className="w-5 h-5" /> Confirmar local

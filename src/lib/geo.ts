@@ -27,7 +27,8 @@ export async function geocodeAddress(p: AddressParts): Promise<GeoHit | null> {
 // Sem conferir o pino: só usa o ponto quando o Google achou a casa (número exato)
 export async function autoHousePoint(p: AddressParts): Promise<GeoPoint | null> {
   const { hasGoogleMaps, googleGeocode } = await import('@/lib/google-maps')
-  if (!hasGoogleMaps()) return null
+  // Sem cidade não dá pra saber se é a rua certa: não salva sozinho
+  if (!hasGoogleMaps() || !String(p.city ?? '').trim()) return null
   const hit = await googleGeocode(p)
   return hit && hit.precision === 'casa' ? { lat: hit.lat, lng: hit.lng } : null
 }
